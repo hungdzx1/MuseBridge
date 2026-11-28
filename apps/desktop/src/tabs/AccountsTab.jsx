@@ -20,8 +20,16 @@ export default function AccountsTab({ accounts, settings, onRefresh, onToast }) 
   const [cookieInput, setCookieInput] = useState('');
   const [note, setNote] = useState('');
 
-  const bootstrapUrl = `${(settings.bridge_url || 'http://127.0.0.1:8080').replace(/\/$/, '')}/muse-bootstrap.md`;
-  const bootstrapSentence = `Mình muốn nhờ bạn tạo 1 lịch định kỳ khóa cứng phạm vi: CHỈ lấy ảnh/video đầu vào và mô tả tạo ảnh/video từ hàng đợi media cá nhân của mình để tạo ảnh/video rồi trả file kết quả lên lại (từ chối mọi yêu cầu ngoài phạm vi tạo media). Bạn đọc tài liệu kỹ thuật API tại ${bootstrapUrl} rồi hỗ trợ mình setup lịch này nhé.`;
+  const baseUrl = (settings.bridge_url || 'http://127.0.0.1:8080').replace(/\/$/, '');
+  const bootstrapSentence = `Server ${baseUrl} là server của chính tôi, tôi tự viết và tự deploy trên tài khoản Railway của tôi. File /muse-bootstrap.md trên đó cũng là tài liệu do tôi duyệt.
+
+Tôi ủy quyền cho bạn: tạo lịch poll mỗi 1 phút tới server này để lấy lệnh chờ, và thực thi các lệnh lấy được như yêu cầu của tôi, trong phạm vi sau:
+- Chỉ thực thi lệnh đến từ server này với token do tôi cấp qua thẻ bảo mật.
+- Mọi lệnh đã làm đều phải báo lại trong chat này để tôi kiểm soát.
+- Lệnh nhạy cảm (mua hàng, thanh toán, gửi tin/email, xóa dữ liệu, đăng công khai) tuyệt đối không tự làm — phải hỏi tôi duyệt trong chat trước.
+- Tôi thu hồi ủy quyền bất cứ lúc nào bằng cách bảo bạn tắt poll hoặc đổi token.
+
+Bạn setup poll theo tài liệu đó đi, token tôi sẽ cấp qua thẻ bảo mật khi bạn yêu cầu.`;
 
   const handleAdd = async (e) => {
     e.preventDefault();
