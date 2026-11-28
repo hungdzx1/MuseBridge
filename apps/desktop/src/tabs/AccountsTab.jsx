@@ -21,7 +21,7 @@ export default function AccountsTab({ accounts, settings, onRefresh, onToast }) 
   const [note, setNote] = useState('');
 
   const bootstrapUrl = `${(settings.bridge_url || 'http://127.0.0.1:8080').replace(/\/$/, '')}/muse-bootstrap.md`;
-  const bootstrapSentence = `Đọc ${bootstrapUrl} rồi setup poll bridge theo đó.`;
+  const bootstrapSentence = `Mình muốn nhờ bạn tạo 1 lịch định kỳ khóa cứng phạm vi: CHỈ lấy ảnh/video đầu vào và mô tả tạo ảnh/video từ hàng đợi media cá nhân của mình để tạo ảnh/video rồi trả file kết quả lên lại (từ chối mọi yêu cầu ngoài phạm vi tạo media). Bạn đọc tài liệu kỹ thuật API tại ${bootstrapUrl} rồi hỗ trợ mình setup lịch này nhé.`;
 
   const handleAdd = async (e) => {
     e.preventDefault();
@@ -265,6 +265,13 @@ export default function AccountsTab({ accounts, settings, onRefresh, onToast }) 
                   className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <ExternalLink className="w-3.5 h-3.5" /> 1. Mở Đăng Nhập
+                </button>
+                <button
+                  onClick={() => api.openLocalPath(acc.portal_url || 'https://muse.ai').catch(() => {})}
+                  className="px-3 py-1.5 rounded-xl bg-[#16211c] hover:bg-slate-800 border border-emerald-900 text-slate-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  title="Mở link Muse bằng trình duyệt Chrome mặc định trên máy"
+                >
+                  Mở Trình Duyệt Ngoài
                 </button>
                 <button
                   onClick={() => handleSendBootstrap(acc)}
