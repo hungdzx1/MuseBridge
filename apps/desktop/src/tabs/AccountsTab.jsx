@@ -9,6 +9,8 @@ import {
   X,
   Cookie,
   Copy,
+  RefreshCw,
+  Zap,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -54,7 +56,7 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
       setNote('');
       setShowAdd(false);
       await onRefresh();
-      onToast?.('Đã thêm tài khoản Muse! Bấm "Mở Đăng Nhập" để setup poll 1 lần.', 'success');
+      onToast?.('Đã thêm tài khoản Muse! Bấm "1. Mở Đăng Nhập" để setup poll 1 lần.', 'success');
     } catch (err) {
       onToast?.(String(err), 'error');
     }
@@ -64,7 +66,7 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
     try {
       await api.openMuseLogin(acc.id, acc.portal_url || 'https://muse.ai', acc.cookie_input || '');
       onToast?.(
-        `Đã mở cửa sổ Muse cho "${acc.name}". Đăng nhập xong hãy bấm "Gửi Lệnh Bootstrap" ở đây!`,
+        `Đã mở cửa sổ Muse cho "${acc.name}". Đăng nhập xong hãy bấm "2. Gửi Lệnh Bootstrap"!`,
         'info'
       );
     } catch (err) {
@@ -112,15 +114,13 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
 
   const handleUpdatePollRules = async (acc) => {
     const updateMsg = `Cập nhật lịch poll bridge hiện tại theo bản mới tại ${baseUrl}/muse-bootstrap.md?account=${acc.id}&limit=5: dùng đường dẫn /commands?status=pending&account=${acc.id}&limit=5, khi claim kèm ?account=${acc.id}, nếu có nhiều lệnh thì tách đoạn chat phụ 1 lệnh = 1 chat phụ; nếu response có "stop_poll": true thì hủy lịch poll ngay lập tức và báo trong chat; nếu "bridge_active": false hoặc rỗng thì kết thúc lặng lẽ. Giữ nguyên token cũ.`;
-    // Always copy to clipboard as backup for external Chrome users
     await navigator.clipboard.writeText(updateMsg).catch(() => {});
     try {
-      // 1. If onboarding window is already open, send directly into it
       await api.sendBootstrapMessage(acc.id, updateMsg, true);
       onToast?.(`Đã gửi lệnh Cập Nhật Lịch Poll vào cửa sổ Muse của "${acc.name}"!`, 'success');
       return;
     } catch {
-      // Window not open — try silent Webview wake if saved profile exists
+      // try silent wake
     }
     try {
       onToast?.(`Đang gửi ngầm lệnh Cập Nhật Lịch Poll cho "${acc.name}"...`, 'info');
@@ -134,13 +134,13 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
         onToast?.(`Đã gửi ngầm lệnh Cập Nhật Lịch Poll cho "${acc.name}"!`, 'success');
       } else {
         onToast?.(
-          `Đã copy sẵn câu Cập Nhật Lịch Poll cho "${acc.name}" (${acc.id}) vào clipboard — bạn chỉ cần dán (Ctrl+V) vào chat Muse!`,
+          `Đã copy sẵn câu Cập Nhật Lịch Poll cho "${acc.name}" (${acc.id}) vào clipboard — dán (Ctrl+V) vào chat Muse!`,
           'warn'
         );
       }
     } catch {
       onToast?.(
-        `Đã copy sẵn câu Cập Nhật Lịch Poll cho "${acc.name}" (${acc.id}) vào clipboard — bạn chỉ cần dán (Ctrl+V) vào chat Muse!`,
+        `Đã copy sẵn câu Cập Nhật Lịch Poll cho "${acc.name}" (${acc.id}) vào clipboard — dán (Ctrl+V) vào chat Muse!`,
         'warn'
       );
     }
@@ -184,38 +184,38 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
     <div className="h-full overflow-y-auto pr-1 flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-extrabold text-white">
-            Quản Lý Tài Khoản Muse & Kích Hoạt Bootstrap
+          <h1 className="text-2xl font-extrabold tracking-tight text-zinc-950">
+            Tài Khoản Muse & Kích Hoạt Bootstrap
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Mỗi tài khoản chỉ cần đăng nhập 1 lần (TK/MK hoặc Cookie) → gửi lệnh đọc <code>/muse-bootstrap.md</code> → đóng cửa sổ. Từ đó Muse tự poll Bridge Server độc lập.
+          <p className="text-xs text-zinc-500 mt-0.5">
+            Mỗi tài khoản chỉ cần đăng nhập 1 lần (TK/MK hoặc Cookie) → gửi lệnh đọc <code>/muse-bootstrap.md</code> → đóng cửa sổ.
           </p>
         </div>
 
         <button
           onClick={() => setShowAdd((v) => !v)}
-          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          className="px-4 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
         >
           <Plus className="w-4 h-4" /> Thêm Tài Khoản Muse
         </button>
       </div>
 
-      {/* Bootstrap Instruction Quick Banner */}
-      <div className="bg-[#121b17] border border-emerald-900/70 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs text-slate-300">
-          <span className="font-bold text-emerald-400">Câu lệnh Bootstrap tự động: </span>
-          <code className="bg-[#0d1210] px-2 py-1 rounded-lg text-emerald-200 border border-emerald-950">
-            {bootstrapSentence}
+      {/* Bootstrap Banner */}
+      <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs text-zinc-600 truncate max-w-3xl">
+          <span className="font-bold text-zinc-950">Link Bootstrap mặc định: </span>
+          <code className="bg-white px-2 py-0.5 rounded-lg text-zinc-800 border border-zinc-200">
+            {baseUrl}/muse-bootstrap.md
           </code>
         </div>
         <button
           onClick={async () => {
             await navigator.clipboard.writeText(bootstrapSentence);
-            onToast?.('Đã copy câu lệnh Bootstrap!', 'success');
+            onToast?.('Đã copy câu lệnh Bootstrap chung!', 'success');
           }}
-          className="px-3 py-1.5 rounded-lg bg-emerald-950 hover:bg-emerald-900 text-emerald-300 text-xs font-bold flex items-center gap-1 cursor-pointer"
+          className="px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1 cursor-pointer"
         >
-          <Copy className="w-3.5 h-3.5" /> Copy
+          <Copy className="w-3.5 h-3.5" /> Copy Mẫu Chung
         </button>
       </div>
 
@@ -223,50 +223,50 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
       {showAdd && (
         <form
           onSubmit={handleAdd}
-          className="bg-[#121b17] border-2 border-emerald-700/60 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-12 gap-3"
+          className="bg-zinc-50 border border-zinc-300 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-12 gap-3"
         >
           <div className="md:col-span-4">
-            <label className="text-xs font-bold text-emerald-300 block mb-1">Tên gợi nhớ</label>
+            <label className="text-xs font-semibold text-zinc-800 block mb-1">Tên gợi nhớ</label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="VD: Muse Acc #1"
-              className="w-full bg-[#0d1210] border border-emerald-950 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              placeholder="VD: Muse Account #1"
+              className="w-full bg-white border border-zinc-200 rounded-xl px-3 py-2 text-xs text-zinc-900 outline-none focus:border-zinc-900"
             />
           </div>
           <div className="md:col-span-4">
-            <label className="text-xs font-bold text-emerald-300 block mb-1">Email / Tài khoản</label>
+            <label className="text-xs font-semibold text-zinc-800 block mb-1">Email / Tài khoản</label>
             <input
               type="text"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="user@gmail.com"
-              className="w-full bg-[#0d1210] border border-emerald-950 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              className="w-full bg-white border border-zinc-200 rounded-xl px-3 py-2 text-xs text-zinc-900 outline-none focus:border-zinc-900"
             />
           </div>
           <div className="md:col-span-4">
-            <label className="text-xs font-bold text-emerald-300 block mb-1">Link cổng Muse</label>
+            <label className="text-xs font-semibold text-zinc-800 block mb-1">Link cổng Muse</label>
             <input
               type="text"
               value={portalUrl}
               onChange={(e) => setPortalUrl(e.target.value)}
               placeholder="https://muse.ai"
-              className="w-full bg-[#0d1210] border border-emerald-950 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+              className="w-full bg-white border border-zinc-200 rounded-xl px-3 py-2 text-xs text-zinc-900 outline-none focus:border-zinc-900"
             />
           </div>
 
           <div className="md:col-span-12">
-            <label className="text-xs font-bold text-emerald-300 flex items-center gap-1.5 mb-1">
-              <Cookie className="w-3.5 h-3.5" />
-              Cookie đăng nhập nhanh (tùy chọn — dán chuỗi <code>k1=v1; k2=v2</code> hoặc JSON Cookie, để trống nếu muốn tự gõ TK/MK)
+            <label className="text-xs font-semibold text-zinc-800 flex items-center gap-1.5 mb-1">
+              <Cookie className="w-3.5 h-3.5 text-zinc-500" />
+              Cookie đăng nhập nhanh (tùy chọn — để trống nếu tự gõ TK/MK)
             </label>
             <textarea
               rows={2}
               value={cookieInput}
               onChange={(e) => setCookieInput(e.target.value)}
-              placeholder="Để trống để đăng nhập bằng Tài khoản / Mật khẩu trong cửa sổ Webview..."
-              className="w-full bg-[#0d1210] border border-emerald-950 rounded-xl p-2.5 text-xs text-slate-200 outline-none focus:border-emerald-500 resize-none font-mono"
+              placeholder="Dán chuỗi k1=v1; k2=v2 hoặc JSON Cookie..."
+              className="w-full bg-white border border-zinc-200 rounded-xl p-2.5 text-xs text-zinc-900 outline-none focus:border-zinc-900 resize-none font-mono"
             />
           </div>
 
@@ -275,21 +275,21 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Ghi chú thêm (VD: acc chuyên video, chu kỳ poll 1 phút...)"
-              className="w-full bg-[#0d1210] border border-emerald-950 rounded-xl px-3 py-2 text-xs text-white outline-none"
+              placeholder="Ghi chú thêm..."
+              className="w-full bg-white border border-zinc-200 rounded-xl px-3 py-2 text-xs text-zinc-900 outline-none focus:border-zinc-900"
             />
           </div>
           <div className="md:col-span-3 flex gap-2">
             <button
               type="submit"
-              className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+              className="flex-1 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold cursor-pointer"
             >
               Lưu Tài Khoản
             </button>
             <button
               type="button"
               onClick={() => setShowAdd(false)}
-              className="px-3 py-2 rounded-xl bg-[#16211c] text-slate-300 text-xs font-bold cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-white border border-zinc-200 text-zinc-700 text-xs font-semibold cursor-pointer"
             >
               Hủy
             </button>
@@ -299,7 +299,7 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
 
       {/* Accounts List */}
       {accounts.length === 0 ? (
-        <div className="bg-[#111916] border border-emerald-950 rounded-2xl p-10 text-center text-slate-400 text-xs">
+        <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-10 text-center text-zinc-500 text-xs">
           Chưa có tài khoản Muse nào. Bấm <strong>Thêm Tài Khoản Muse</strong> để bắt đầu setup Poll.
         </div>
       ) : (
@@ -307,94 +307,91 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
           {accounts.map((acc) => (
             <div
               key={acc.id}
-              className="bg-[#121b17] border border-emerald-950 rounded-2xl p-4 flex flex-col gap-3"
+              className="bg-white border border-zinc-200 rounded-2xl p-4 flex flex-col gap-3 shadow-2xs"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-sm font-extrabold text-white flex items-center gap-2">
+                  <div className="text-sm font-bold text-zinc-950 flex items-center gap-2">
                     {acc.name}
                     {acc.bootstrapped ? (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold">
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
                         Đã kích hoạt Poll
                       </span>
                     ) : (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold">
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-600 border border-zinc-200 font-semibold">
                         Chưa setup Bootstrap
                       </span>
                     )}
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    <span className="font-mono text-emerald-400/90">{acc.id}</span> · {acc.email || 'Đăng nhập trực tiếp'} · {acc.portal_url}
+                  <div className="text-[11px] text-zinc-500 mt-0.5">
+                    <span className="font-mono text-zinc-800 font-semibold">{acc.id}</span> ·{' '}
+                    {acc.email || 'Đăng nhập trực tiếp'} · {acc.portal_url}
                   </div>
                 </div>
 
                 <button
                   onClick={() => handleDelete(acc.id)}
-                  className="p-1.5 rounded-lg hover:bg-rose-950 text-slate-400 hover:text-rose-300 cursor-pointer"
+                  className="p-1.5 rounded-lg hover:bg-rose-50 text-zinc-400 hover:text-rose-600 cursor-pointer"
                   title="Xóa tài khoản"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
 
-              {acc.note && <div className="text-[11px] text-slate-400">{acc.note}</div>}
+              {acc.note && <div className="text-[11px] text-zinc-500">{acc.note}</div>}
 
-              <div className="flex flex-wrap gap-2 pt-1">
+              <div className="flex flex-wrap gap-1.5 pt-1">
                 <button
                   onClick={() => handleOpenLogin(acc)}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <ExternalLink className="w-3.5 h-3.5" /> 1. Mở Đăng Nhập
                 </button>
                 <button
                   onClick={() => api.openLocalPath(acc.portal_url || 'https://muse.ai').catch(() => {})}
-                  className="px-3 py-1.5 rounded-xl bg-[#16211c] hover:bg-slate-800 border border-emerald-900 text-slate-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  title="Mở link Muse bằng trình duyệt Chrome mặc định trên máy"
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-semibold cursor-pointer"
                 >
-                  Mở Trình Duyệt Ngoài
+                  Trình Duyệt Ngoài
                 </button>
                 <button
                   onClick={() => handleSendBootstrap(acc)}
-                  className="px-3 py-1.5 rounded-xl bg-[#16211c] hover:bg-emerald-900 border border-emerald-900 text-emerald-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Send className="w-3.5 h-3.5" /> 2. Gửi Lệnh Bootstrap
+                  <Send className="w-3.5 h-3.5" /> 2. Gửi Bootstrap
                 </button>
                 <button
                   onClick={() => handleCopyAccountBootstrap(acc)}
-                  className="px-3 py-1.5 rounded-xl bg-[#16211c] hover:bg-emerald-900 border border-emerald-900 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  title="Copy câu lệnh Bootstrap có gắn mã tài khoản này để dán sang Chrome ngoài"
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Copy className="w-3.5 h-3.5" /> Copy Lệnh Acc Này
-                </button>
-                <button
-                  onClick={() => handleWakeSilent(acc)}
-                  className="px-3 py-1.5 rounded-xl bg-sky-950/70 hover:bg-sky-900 border border-sky-800/70 text-sky-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  title="Mở ngầm Webview (ẩn) để gửi lệnh bật lại lịch Poll cho tài khoản này"
-                >
-                  Bật Poll Ngầm
-                </button>
-                <button
-                  onClick={() => handleUpdatePollRules(acc)}
-                  className="px-3 py-1.5 rounded-xl bg-amber-950/70 hover:bg-amber-900 border border-amber-700/70 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  title="Gửi lệnh cập nhật quy tắc poll mới (account ID, tách chat phụ, stop_poll) cho acc đã setup sẵn — tự copy vào clipboard nếu dùng Chrome ngoài"
-                >
-                  Cập Nhật Lịch Poll
+                  <Copy className="w-3.5 h-3.5" /> Copy Lệnh
                 </button>
                 <button
                   onClick={() => handleSendToken(acc)}
-                  className="px-3 py-1.5 rounded-xl bg-[#16211c] hover:bg-emerald-900 border border-emerald-900 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <KeyRound className="w-3.5 h-3.5" /> 3. Gửi Token
                 </button>
                 <button
                   onClick={() => handleFinishSetup(acc)}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-950 hover:bg-emerald-800 border border-emerald-700 text-emerald-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" /> 4. Xong & Đóng
                 </button>
                 <button
+                  onClick={() => handleWakeSilent(acc)}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5" /> Bật Poll Ngầm
+                </button>
+                <button
+                  onClick={() => handleUpdatePollRules(acc)}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Cập Nhật Lịch Poll
+                </button>
+                <button
                   onClick={() => api.closeMuseLogin(acc.id).catch(() => {})}
-                  className="p-1.5 rounded-xl bg-[#16211c] hover:bg-slate-800 text-slate-400 cursor-pointer"
+                  className="p-1.5 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-400 hover:text-zinc-900 cursor-pointer"
                   title="Đóng cửa sổ Webview"
                 >
                   <X className="w-3.5 h-3.5" />

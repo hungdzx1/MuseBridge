@@ -1,14 +1,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Layers,
-  Activity,
+  Clock,
   Users,
   Settings,
   Wifi,
   WifiOff,
-  Sparkles,
   PowerOff,
   Power,
+  Bell,
+  Zap,
+  Inbox,
+  PlayCircle,
+  CheckCircle2,
 } from 'lucide-react';
 import { api } from './api.js';
 import BatchCreateTab from './tabs/BatchCreateTab.jsx';
@@ -18,7 +22,7 @@ import SettingsTab from './tabs/SettingsTab.jsx';
 
 const TABS = [
   { id: 'batch', label: 'Tạo Hàng Loạt', icon: Layers },
-  { id: 'monitor', label: 'Kết Quả Đang Chạy', icon: Activity },
+  { id: 'monitor', label: 'Kết Quả & Lịch Sử', icon: Clock },
   { id: 'accounts', label: 'Tài Khoản Muse', icon: Users },
   { id: 'settings', label: 'Cài Đặt Bridge', icon: Settings },
 ];
@@ -93,7 +97,7 @@ export default function App() {
     })();
   }, [refreshHealth, refreshCommands, refreshAccounts]);
 
-  // Auto-poll GET /commands for live monitor + 60s heartbeat to keep Bridge active while app is open
+  // Auto-poll GET /commands for live monitor + 60s heartbeat to keep Bridge active
   useEffect(() => {
     if (!settings.bridge_url || !settings.bridge_token) return;
     api
@@ -120,14 +124,20 @@ export default function App() {
       clearInterval(pollTimer);
       clearInterval(hbTimer);
     };
-  }, [settings.bridge_url, settings.bridge_token, settings.poll_interval_sec, bridgeControl.stop_poll, refreshCommands]);
+  }, [
+    settings.bridge_url,
+    settings.bridge_token,
+    settings.poll_interval_sec,
+    bridgeControl.stop_poll,
+    refreshCommands,
+  ]);
 
   const handleStopAllPoll = async () => {
     try {
       const st = await api.bridgeStopAll();
       setBridgeControl(st);
       showToast(
-        'Đã phát lệnh TẮT HẲN LỊCH POLL cho toàn bộ tài khoản Muse! Khi nào muốn chạy lại hãy bấm "Bật lại Bridge" hoặc đánh thức từng acc.',
+        'Đã phát lệnh TẮT HẲN LỊCH POLL cho toàn bộ tài khoản Muse!',
         'warn'
       );
     } catch (err) {
@@ -153,74 +163,30 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#0d1210] text-slate-100 overflow-hidden">
-      {/* Top Bar */}
-      <header className="h-14 shrink-0 border-b border-emerald-950/80 bg-[#111916] px-5 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-            <Sparkles className="w-4 h-4" />
+    <div className="h-screen w-screen flex bg-white text-zinc-950 overflow-hidden">
+      {/* Deep Obsidian Sidebar */}
+      <aside className="w-56 shrink-0 bg-[#0E0E10] text-zinc-100 flex flex-col p-3.5 border-r border-zinc-900 select-none">
+        {/* Brand */}
+        <div className="flex items-center gap-2.5 px-2 pt-1 pb-5">
+          <div className="w-8 h-8 rounded-lg bg-white text-zinc-950 flex items-center justify-center font-black text-base tracking-tighter shrink-0">
+            M
           </div>
-          <div>
-            <div className="text-sm font-extrabold tracking-tight text-white">
+          <div className="min-w-0">
+            <div className="text-[13px] font-bold text-white tracking-tight truncate">
               Muse Bridge Studio
             </div>
-            <div className="text-[11px] text-emerald-300/60">
-              Rust Bridge · Tauri v2 · Batch & Live Monitor
-            </div>
+            <div className="text-[10px] text-zinc-500 font-medium">AI Video Workflow</div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
-          <div className="hidden md:flex items-center gap-2 bg-[#0d1210] border border-emerald-950 rounded-xl px-3 py-1.5">
-            <span className="text-amber-300 font-bold">{counts.pending} chờ</span>
-            <span className="text-slate-600">·</span>
-            <span className="text-sky-300 font-bold">{counts.processing} đang chạy</span>
-            <span className="text-slate-600">·</span>
-            <span className="text-emerald-400 font-bold">{counts.done} xong</span>
-          </div>
-
-          {bridgeControl.stop_poll ? (
-            <button
-              onClick={handleResumeBridge}
-              className="px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-bold flex items-center gap-1.5 cursor-pointer transition"
-              title="Bật lại trạng thái hoạt động cho Bridge Server"
-            >
-              <Power className="w-3.5 h-3.5" /> Bật lại Bridge
-            </button>
-          ) : (
-            <button
-              onClick={handleStopAllPoll}
-              className="px-3 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 font-bold flex items-center gap-1.5 cursor-pointer transition"
-              title="Gửi lệnh stop_poll để toàn bộ tài khoản Muse tự hủy lịch quét khi bạn nghỉ lâu"
-            >
-              <PowerOff className="w-3.5 h-3.5" /> Tắt hẳn Poll
-            </button>
-          )}
-
-          <button
-            onClick={() => refreshHealth(settings.bridge_url)}
-            className={`px-3 py-1.5 rounded-xl border font-bold flex items-center gap-1.5 cursor-pointer transition ${
-              bridgeOnline
-                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-            }`}
-            title={settings.bridge_url}
-          >
-            {bridgeOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-            {bridgeOnline ? 'Bridge Online' : 'Bridge Offline'}
-          </button>
-        </div>
-      </header>
-
-      <div className="flex-1 min-h-0 flex">
-        {/* Sidebar */}
-        <aside className="w-56 shrink-0 border-r border-emerald-950/80 bg-[#101714] p-3 flex flex-col gap-1.5">
+        {/* Navigation */}
+        <nav className="flex flex-col gap-1">
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             const badge =
-              tab.id === 'monitor' && counts.pending + counts.processing > 0
-                ? counts.pending + counts.processing
+              tab.id === 'monitor' && commands.length > 0
+                ? commands.length
                 : tab.id === 'accounts' && accounts.length > 0
                   ? accounts.length
                   : null;
@@ -229,10 +195,10 @@ export default function App() {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between transition cursor-pointer ${
+                className={`w-full px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
                   active
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-slate-300 hover:bg-emerald-950/60 hover:text-white'
+                    ? 'bg-white text-zinc-950 shadow-xs'
+                    : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -241,8 +207,8 @@ export default function App() {
                 </span>
                 {badge !== null && (
                   <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                      active ? 'bg-white/20 text-white' : 'bg-emerald-500/20 text-emerald-300'
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      active ? 'bg-zinc-900 text-white' : 'bg-zinc-800 text-zinc-300'
                     }`}
                   >
                     {badge}
@@ -251,21 +217,128 @@ export default function App() {
               </button>
             );
           })}
+        </nav>
 
-          <div className="mt-auto p-3 rounded-xl bg-[#0d1210] border border-emerald-950 text-[11px] text-slate-400 leading-relaxed">
-            <div className="font-bold text-emerald-300 mb-1">Luồng hoạt động</div>
-            1. Kết nối Bridge Server<br />
-            2. Setup Poll 1 lần / Acc Muse<br />
-            3. Kéo thả hàng loạt file → Gửi<br />
-            4. Theo dõi & tải về ở Live Monitor
+        {/* Bottom Bridge Status Card */}
+        <div className="mt-auto bg-[#18181B] border border-zinc-800/80 rounded-2xl p-3.5 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-2 text-xs font-bold text-white">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  bridgeControl.stop_poll
+                    ? 'bg-amber-400'
+                    : bridgeOnline
+                      ? 'bg-emerald-400'
+                      : 'bg-rose-500'
+                }`}
+              />
+              {bridgeControl.stop_poll
+                ? 'Poll đã tắt'
+                : bridgeOnline
+                  ? 'Bridge Online'
+                  : 'Bridge Offline'}
+            </span>
           </div>
-        </aside>
 
-        {/* Main Content */}
-        <main className="flex-1 min-w-0 min-h-0 p-5 overflow-hidden">
+          <div className="flex flex-col gap-1.5 text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <Inbox className="w-3.5 h-3.5 text-zinc-500" /> Hàng đợi
+              </span>
+              <span className="font-bold text-zinc-100">{counts.pending}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <PlayCircle className="w-3.5 h-3.5 text-zinc-500" /> Đang chạy
+              </span>
+              <span className="font-bold text-zinc-100">{counts.processing}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-zinc-500" /> Hoàn thành
+              </span>
+              <span className="font-bold text-zinc-100">{counts.done}</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main White Workspace */}
+      <div className="flex-1 min-w-0 flex flex-col bg-white overflow-hidden">
+        {/* Minimal Top Header Bar */}
+        <header className="h-14 shrink-0 px-6 flex items-center justify-end gap-2.5 border-b border-zinc-100">
+          <div className="hidden lg:flex items-center gap-2 bg-zinc-100/90 text-zinc-700 rounded-full px-3.5 py-1.5 text-xs font-medium">
+            <Zap className="w-3.5 h-3.5 text-zinc-900" />
+            <span>
+              Hàng đợi: <strong className="text-zinc-950">{counts.pending}</strong>
+            </span>
+            <span className="text-zinc-300">·</span>
+            <span>
+              Đang chạy: <strong className="text-zinc-950">{counts.processing}</strong>
+            </span>
+            <span className="text-zinc-300">·</span>
+            <span>
+              Đã xong: <strong className="text-zinc-950">{counts.done}</strong>
+            </span>
+          </div>
+
+          {bridgeControl.stop_poll ? (
+            <button
+              onClick={handleResumeBridge}
+              className="px-3 py-1.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+              title="Bật lại trạng thái hoạt động cho Bridge Server"
+            >
+              <Power className="w-3.5 h-3.5" /> Bật lại Bridge
+            </button>
+          ) : (
+            <button
+              onClick={handleStopAllPoll}
+              className="px-3 py-1.5 rounded-full bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+              title="Gửi lệnh tắt hẳn lịch poll cho toàn bộ tài khoản Muse khi nghỉ dài"
+            >
+              <PowerOff className="w-3.5 h-3.5" /> Tắt hẳn Poll
+            </button>
+          )}
+
+          <button
+            onClick={() => refreshHealth(settings.bridge_url)}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+              bridgeOnline
+                ? 'bg-zinc-950 text-white hover:bg-zinc-800'
+                : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+            }`}
+            title={settings.bridge_url}
+          >
+            {bridgeOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+            {bridgeOnline ? 'Bridge Online' : 'Bridge Offline'}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('monitor')}
+            className="w-8 h-8 rounded-full hover:bg-zinc-100 flex items-center justify-center text-zinc-600 cursor-pointer relative"
+            title="Xem kết quả đang chạy"
+          >
+            <Bell className="w-4 h-4" />
+            {counts.processing > 0 && (
+              <span className="w-2 h-2 rounded-full bg-zinc-950 absolute top-1.5 right-1.5" />
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('accounts')}
+            className="w-8 h-8 rounded-full bg-zinc-950 text-white text-xs font-bold flex items-center justify-center cursor-pointer"
+            title="Quản lý tài khoản Muse"
+          >
+            M
+          </button>
+        </header>
+
+        {/* Active Tab Content */}
+        <main className="flex-1 min-w-0 min-h-0 px-6 py-4 overflow-hidden">
           {activeTab === 'batch' && (
             <BatchCreateTab
               accounts={accounts}
+              commands={commands}
               prompts={prompts}
               onPromptsChange={setPrompts}
               bridgeUrl={settings.bridge_url}
@@ -273,8 +346,8 @@ export default function App() {
               onWakeBridge={handleResumeBridge}
               onSubmitted={() => {
                 refreshCommands();
-                setActiveTab('monitor');
               }}
+              onOpenMonitor={() => setActiveTab('monitor')}
               onToast={showToast}
             />
           )}
@@ -315,17 +388,17 @@ export default function App() {
         </main>
       </div>
 
-      {/* Toast */}
+      {/* Monochrome Toast */}
       {toast && (
         <div
-          className={`fixed bottom-4 right-4 z-50 max-w-md px-4 py-3 rounded-xl border text-xs font-bold shadow-xl ${
+          className={`fixed bottom-4 right-4 z-50 max-w-md px-4 py-3 rounded-xl border text-xs font-semibold shadow-lg ${
             toast.type === 'success'
-              ? 'bg-emerald-950 border-emerald-500/50 text-emerald-200'
+              ? 'bg-zinc-950 border-zinc-800 text-white'
               : toast.type === 'error'
-                ? 'bg-rose-950 border-rose-500/50 text-rose-200'
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
                 : toast.type === 'warn'
-                  ? 'bg-amber-950 border-amber-500/50 text-amber-200'
-                  : 'bg-slate-900 border-slate-700 text-slate-200'
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-white border-zinc-200 text-zinc-900'
           }`}
         >
           {toast.message}

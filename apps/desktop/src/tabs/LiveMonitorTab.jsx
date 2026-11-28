@@ -20,23 +20,23 @@ import { api } from '../api.js';
 const STATUS_META = {
   pending: {
     label: 'Đang chờ Muse',
-    badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    badge: 'bg-zinc-100 text-zinc-700 border-zinc-200',
     icon: Clock,
   },
   processing: {
-    label: 'Muse đang xử lý',
-    badge: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    label: 'Đang xử lý',
+    badge: 'bg-zinc-900 text-white border-zinc-900',
     icon: Loader2,
     spin: true,
   },
   done: {
     label: 'Hoàn thành',
-    badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     icon: CheckCircle2,
   },
   failed: {
     label: 'Thất bại',
-    badge: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+    badge: 'bg-rose-50 text-rose-700 border-rose-200',
     icon: XCircle,
   },
 };
@@ -60,7 +60,7 @@ export default function LiveMonitorTab({
   const [regenPrompt, setRegenPrompt] = useState('');
   const [regenAccounts, setRegenAccounts] = useState([]);
   const [regenKeepInputs, setRegenKeepInputs] = useState(true);
-  const [regenExtraFiles, setRegenExtraFiles] = useState([]); // local file paths
+  const [regenExtraFiles, setRegenExtraFiles] = useState([]);
   const [regenSubmitting, setRegenSubmitting] = useState(false);
 
   const accountNameById = (id) => {
@@ -195,41 +195,41 @@ export default function LiveMonitorTab({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-extrabold text-white">
-            Kết Quả Đang Chạy & Xem Trước Trực Quan
+          <h1 className="text-2xl font-extrabold tracking-tight text-zinc-950">
+            Kết Quả & Lịch Sử
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Tự động đồng bộ từ Bridge Server — theo dõi tiến độ từng lệnh, xem trước ảnh/video, tải về hoặc bấm <strong>Tạo lại</strong> để sửa prompt & tùy chọn.
+          <p className="text-xs text-zinc-500 mt-0.5">
+            Theo dõi trực quan tiến độ từ Bridge Server, xem trước ảnh/video, tải về hoặc bấm <strong>Tạo lại</strong> để tinh chỉnh.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             onClick={handleDownloadAllDone}
-            className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
           >
             <Download className="w-3.5 h-3.5" /> Tải Tất Cả Đã Xong
           </button>
           {outputDir && (
             <button
               onClick={() => api.openLocalPath(outputDir).catch(() => {})}
-              className="px-3 py-2 rounded-xl bg-[#16211c] hover:bg-[#1e2d26] border border-emerald-900 text-emerald-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <FolderOpen className="w-3.5 h-3.5" /> Mở Thư Mục
             </button>
           )}
           <button
             onClick={onRefresh}
-            className="px-3 py-2 rounded-xl bg-[#16211c] hover:bg-[#1e2d26] border border-emerald-900 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" /> Làm mới
           </button>
         </div>
       </div>
 
-      {/* Summary Cards + Search */}
+      {/* Filters + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'all', label: `Tất cả (${commands.length})` },
             { id: 'pending', label: `Đang chờ (${counts.pending})` },
@@ -240,10 +240,10 @@ export default function LiveMonitorTab({
             <button
               key={tab.id}
               onClick={() => setFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                 filter === tab.id
-                  ? 'bg-emerald-600 text-white border-emerald-500'
-                  : 'bg-[#121b17] text-slate-300 border-emerald-950 hover:border-emerald-800'
+                  ? 'bg-zinc-950 text-white border-zinc-950'
+                  : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50 hover:text-zinc-950'
               }`}
             >
               {tab.label}
@@ -252,23 +252,23 @@ export default function LiveMonitorTab({
         </div>
 
         <div className="relative w-64">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Tìm theo prompt / ID / batch..."
-            className="w-full bg-[#121b17] border border-emerald-950 focus:border-emerald-500 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-100 outline-none"
+            className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl pl-8 pr-3 py-1.5 text-xs text-zinc-900 outline-none"
           />
         </div>
       </div>
 
-      {/* Live Cards Grid */}
+      {/* Cards Grid */}
       <div className="flex-1 min-h-0 overflow-y-auto pr-1">
         {filtered.length === 0 ? (
-          <div className="h-full min-h-[220px] bg-[#111916] border border-emerald-950 rounded-2xl flex flex-col items-center justify-center text-center p-8 text-slate-400">
-            <Clock className="w-9 h-9 text-emerald-700 mb-2" />
-            <div className="text-sm font-bold text-white">Chưa có yêu cầu nào</div>
+          <div className="h-full min-h-[220px] bg-zinc-50 border border-zinc-200 rounded-2xl flex flex-col items-center justify-center text-center p-8 text-zinc-500">
+            <Clock className="w-9 h-9 text-zinc-300 mb-2" />
+            <div className="text-sm font-bold text-zinc-900">Chưa có yêu cầu nào</div>
             <p className="text-xs mt-1">
               Sang tab <strong>Tạo Hàng Loạt</strong> để đẩy ảnh/video lên Bridge Server.
             </p>
@@ -284,26 +284,25 @@ export default function LiveMonitorTab({
               return (
                 <div
                   key={cmd.id}
-                  className="bg-[#121b17] border border-emerald-950 rounded-2xl p-4 flex flex-col gap-3"
+                  className="bg-white border border-zinc-200 rounded-2xl p-4 flex flex-col gap-3 hover:border-zinc-300 transition shadow-2xs"
                 >
-                  {/* Top meta */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                        <span className="font-mono text-emerald-400">#{cmd.id}</span>
+                      <div className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
+                        <span className="font-mono text-zinc-900">#{cmd.id}</span>
                         {cmd.batch_id && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-slate-300">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-medium">
                             {cmd.batch_id}
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
+                      <div className="text-[11px] text-zinc-400 mt-0.5">
                         {new Date(cmd.created_at).toLocaleString('vi-VN')}
                       </div>
                     </div>
 
                     <span
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 shrink-0 ${meta.badge}`}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border inline-flex items-center gap-1 shrink-0 ${meta.badge}`}
                     >
                       <Icon className={`w-3 h-3 ${meta.spin ? 'animate-spin' : ''}`} />
                       {meta.label}
@@ -311,14 +310,14 @@ export default function LiveMonitorTab({
                   </div>
 
                   {/* Prompt */}
-                  <div className="text-xs text-slate-200 bg-[#0d1210] border border-emerald-950/80 rounded-xl p-2.5 line-clamp-3">
+                  <div className="text-xs text-zinc-700 bg-zinc-50 border border-zinc-200/80 rounded-xl p-2.5 line-clamp-3 leading-relaxed">
                     {cmd.text}
                   </div>
 
-                  {/* Output Media Preview */}
+                  {/* Output Media */}
                   {outputFiles.length > 0 && (
                     <div className="flex flex-col gap-2">
-                      <div className="text-[11px] font-bold text-emerald-400">
+                      <div className="text-[11px] font-bold text-zinc-900">
                         Kết quả từ Muse ({outputFiles.length})
                       </div>
                       {outputFiles.map((file) => {
@@ -332,7 +331,7 @@ export default function LiveMonitorTab({
                         return (
                           <div
                             key={file.file_id}
-                            className="rounded-xl overflow-hidden bg-black border border-emerald-900/60"
+                            className="rounded-xl overflow-hidden bg-zinc-950 border border-zinc-200"
                           >
                             {isVid ? (
                               <video
@@ -349,14 +348,14 @@ export default function LiveMonitorTab({
                               />
                             ) : null}
 
-                            <div className="p-2 bg-[#0d1210] flex items-center justify-between gap-2">
-                              <span className="text-[11px] text-slate-300 truncate">
+                            <div className="p-2 bg-white border-t border-zinc-200 flex items-center justify-between gap-2">
+                              <span className="text-[11px] text-zinc-700 font-medium truncate">
                                 {file.filename}
                               </span>
                               <button
                                 onClick={() => handleDownloadFile(file)}
                                 disabled={downloadingId === file.file_id}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
                               >
                                 {downloadingId === file.file_id ? (
                                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -372,10 +371,10 @@ export default function LiveMonitorTab({
                     </div>
                   )}
 
-                  {/* Input Preview */}
+                  {/* Input summary */}
                   {outputFiles.length === 0 && inputFiles.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400 bg-[#0d1210] border border-emerald-950/60 rounded-xl p-2">
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-bold shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-600 bg-zinc-50 border border-zinc-200/80 rounded-xl p-2">
+                      <span className="px-1.5 py-0.5 rounded bg-zinc-200/80 text-zinc-800 font-bold shrink-0">
                         Input ({inputFiles.length})
                       </span>
                       <span className="truncate">
@@ -384,13 +383,13 @@ export default function LiveMonitorTab({
                     </div>
                   )}
 
-                  {/* Muse Text Result / Error */}
+                  {/* Result text */}
                   {cmd.result && (
                     <div
                       className={`text-[11px] rounded-xl p-2.5 border ${
                         cmd.status === 'failed'
-                          ? 'bg-rose-950/40 border-rose-900/60 text-rose-200'
-                          : 'bg-emerald-950/30 border-emerald-900/50 text-emerald-200'
+                          ? 'bg-rose-50 border-rose-200 text-rose-800'
+                          : 'bg-zinc-50 border-zinc-200 text-zinc-800'
                       }`}
                     >
                       <strong>Muse: </strong>
@@ -398,8 +397,8 @@ export default function LiveMonitorTab({
                     </div>
                   )}
 
-                  {/* Footer actions */}
-                  <div className="mt-auto pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  {/* Footer */}
+                  <div className="mt-auto pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span>
                         {cmd.claimed_at
@@ -407,12 +406,12 @@ export default function LiveMonitorTab({
                           : 'Chờ Muse poll...'}
                       </span>
                       {cmd.claimed_by && (
-                        <span className="px-1.5 py-0.5 rounded bg-sky-950/70 border border-sky-800/60 text-sky-300 font-semibold">
+                        <span className="px-1.5 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-800 font-semibold">
                           Acc: {accountNameById(cmd.claimed_by)}
                         </span>
                       )}
                       {!cmd.claimed_by && cmd.allowed_accounts?.length > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-800/60 text-emerald-300 font-semibold">
+                        <span className="px-1.5 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-700 font-semibold">
                           Chỉ định: {cmd.allowed_accounts.map(accountNameById).join(', ')}
                         </span>
                       )}
@@ -420,8 +419,7 @@ export default function LiveMonitorTab({
 
                     <button
                       onClick={() => openRegenerateModal(cmd)}
-                      className="px-2.5 py-1 rounded-lg bg-[#16211c] hover:bg-emerald-800 border border-emerald-900 text-emerald-200 font-bold flex items-center gap-1 cursor-pointer transition"
-                      title="Tạo lại lệnh này với prompt, tài khoản hoặc file mới"
+                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-zinc-950 hover:text-white border border-zinc-200 text-zinc-800 font-semibold flex items-center gap-1 cursor-pointer transition"
                     >
                       <RotateCcw className="w-3 h-3" /> Tạo lại
                     </button>
@@ -433,36 +431,35 @@ export default function LiveMonitorTab({
         )}
       </div>
 
-      {/* Regenerate Modal */}
+      {/* Regenerate Modal (Light Monochrome) */}
       {regenCmd && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl bg-[#111916] border border-emerald-800/80 rounded-2xl shadow-2xl p-5 flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-white border border-zinc-200 rounded-2xl shadow-2xl p-5 flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-extrabold text-white flex items-center gap-2">
-                  <RotateCcw className="w-4 h-4 text-emerald-400" />
+                <h2 className="text-base font-extrabold text-zinc-950 flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-zinc-900" />
                   Tạo Lại Từ Lệnh #{regenCmd.id}
                 </h2>
-                <p className="text-xs text-slate-400">
-                  Chỉnh sửa Prompt, chọn lại tài khoản hoặc thay đổi/bổ sung ảnh/video đầu vào trước khi gửi.
+                <p className="text-xs text-zinc-500">
+                  Chỉnh sửa Prompt, chọn lại tài khoản hoặc thay đổi/bổ sung ảnh/video đầu vào.
                 </p>
               </div>
               <button
                 onClick={() => setRegenCmd(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-500 hover:text-zinc-950 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Prompt Editor + Saved Prompts */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-emerald-300">Prompt mới</label>
+                <label className="text-xs font-bold text-zinc-900">Prompt mới</label>
                 <button
                   type="button"
                   onClick={handleSaveRegenPrompt}
-                  className="text-[11px] px-2.5 py-1 rounded-lg bg-[#16211c] hover:bg-emerald-900 border border-emerald-800 text-emerald-200 font-bold flex items-center gap-1 cursor-pointer"
+                  className="text-[11px] px-2.5 py-1 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 font-semibold flex items-center gap-1 cursor-pointer"
                 >
                   <BookmarkPlus className="w-3.5 h-3.5" /> Lưu vào kho Prompt
                 </button>
@@ -471,19 +468,19 @@ export default function LiveMonitorTab({
                 rows={4}
                 value={regenPrompt}
                 onChange={(e) => setRegenPrompt(e.target.value)}
-                className="w-full bg-[#0d1210] border border-emerald-950 focus:border-emerald-500 rounded-xl p-3 text-xs text-white outline-none resize-none"
+                className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl p-3 text-xs text-zinc-900 outline-none resize-none"
               />
               {prompts.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                    <Bookmark className="w-3 h-3 text-emerald-400" /> Chọn mẫu:
+                  <span className="text-[11px] text-zinc-500 flex items-center gap-1">
+                    <Bookmark className="w-3 h-3" /> Chọn mẫu:
                   </span>
                   {prompts.map((p) => (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() => setRegenPrompt(p.content)}
-                      className="px-2 py-0.5 rounded-lg bg-[#0d1210] hover:bg-emerald-950 border border-emerald-900 text-[11px] text-emerald-200 font-semibold cursor-pointer max-w-[170px] truncate"
+                      className="px-2 py-0.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-[11px] text-zinc-800 font-medium cursor-pointer max-w-[170px] truncate"
                       title={p.content}
                     >
                       {p.title}
@@ -493,17 +490,16 @@ export default function LiveMonitorTab({
               )}
             </div>
 
-            {/* Target Account Picker */}
             <div className="flex flex-col gap-2">
-              <label className="text-xs font-bold text-emerald-300">Tài khoản Muse thực hiện</label>
+              <label className="text-xs font-bold text-zinc-900">Tài khoản Muse thực hiện</label>
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => setRegenAccounts([])}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
                     regenAccounts.length === 0
-                      ? 'bg-emerald-600 text-white border-emerald-500'
-                      : 'bg-[#0d1210] text-slate-300 border-emerald-950'
+                      ? 'bg-zinc-950 text-white border-zinc-950'
+                      : 'bg-white text-zinc-700 border-zinc-200'
                   }`}
                 >
                   Tự động (Tất cả acc)
@@ -515,10 +511,10 @@ export default function LiveMonitorTab({
                       key={acc.id}
                       type="button"
                       onClick={() => toggleRegenAccount(acc.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
                         picked
-                          ? 'bg-emerald-600 text-white border-emerald-500'
-                          : 'bg-[#0d1210] text-slate-300 border-emerald-950'
+                          ? 'bg-zinc-950 text-white border-zinc-950'
+                          : 'bg-white text-zinc-700 border-zinc-200'
                       }`}
                     >
                       {acc.name}
@@ -528,29 +524,28 @@ export default function LiveMonitorTab({
               </div>
             </div>
 
-            {/* Input Files Control */}
-            <div className="bg-[#0d1210] border border-emerald-950 rounded-xl p-3 flex flex-col gap-2.5">
+            <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-3 flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-emerald-300">File ảnh/video đầu vào</span>
+                <span className="text-xs font-bold text-zinc-900">File ảnh/video đầu vào</span>
                 <button
                   type="button"
                   onClick={handlePickRegenFiles}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-800 text-emerald-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3 h-3" /> Thêm Ảnh/Video Mới Từ Máy
                 </button>
               </div>
 
               {regenOrigInputs.length > 0 && (
-                <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                <label className="flex items-center gap-2 text-xs text-zinc-700 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={regenKeepInputs}
                     onChange={(e) => setRegenKeepInputs(e.target.checked)}
-                    className="accent-emerald-500"
+                    className="accent-zinc-950"
                   />
                   Giữ lại {regenOrigInputs.length} file đầu vào cũ (
-                  <span className="text-slate-400 truncate">
+                  <span className="text-zinc-500 truncate">
                     {regenOrigInputs.map((f) => f.filename).join(', ')}
                   </span>
                   )
@@ -562,13 +557,13 @@ export default function LiveMonitorTab({
                   {regenExtraFiles.map((fp) => (
                     <span
                       key={fp}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-950/70 border border-emerald-800 text-[11px] text-emerald-200"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-zinc-200 text-[11px] text-zinc-800"
                     >
                       {fp.split(/[\\/]/).pop()}
                       <button
                         type="button"
                         onClick={() => setRegenExtraFiles((prev) => prev.filter((x) => x !== fp))}
-                        className="hover:text-rose-300 cursor-pointer"
+                        className="hover:text-rose-600 cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -578,13 +573,12 @@ export default function LiveMonitorTab({
               )}
             </div>
 
-            {/* Footer */}
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setRegenCmd(null)}
                 disabled={regenSubmitting}
-                className="px-4 py-2 rounded-xl bg-[#16211c] hover:bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-semibold cursor-pointer"
               >
                 Hủy
               </button>
@@ -592,7 +586,7 @@ export default function LiveMonitorTab({
                 type="button"
                 onClick={handleSubmitRegenerate}
                 disabled={regenSubmitting}
-                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                className="px-5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 {regenSubmitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
