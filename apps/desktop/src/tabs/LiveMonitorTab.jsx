@@ -36,11 +36,16 @@ const STATUS_META = {
   },
 };
 
-export default function LiveMonitorTab({ commands, counts, outputDir, onRefresh, onToast }) {
+export default function LiveMonitorTab({ commands, counts, accounts = [], outputDir, onRefresh, onToast }) {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [downloadingId, setDownloadingId] = useState('');
   const [retryingId, setRetryingId] = useState('');
+
+  const accountNameById = (id) => {
+    const found = accounts.find((a) => a.id === id);
+    return found ? found.name : id;
+  };
 
   const filtered = (commands || []).filter((cmd) => {
     const matchStatus = filter === 'all' || cmd.status === filter;
@@ -311,12 +316,24 @@ export default function LiveMonitorTab({ commands, counts, outputDir, onRefresh,
                   )}
 
                   {/* Footer actions */}
-                  <div className="mt-auto pt-1 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>
-                      {cmd.claimed_at
-                        ? `Claim: ${new Date(cmd.claimed_at).toLocaleTimeString('vi-VN')}`
-                        : 'Chờ Muse poll...'}
-                    </span>
+                  <div className="mt-auto pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>
+                        {cmd.claimed_at
+                          ? `Claim: ${new Date(cmd.claimed_at).toLocaleTimeString('vi-VN')}`
+                          : 'Chờ Muse poll...'}
+                      </span>
+                      {cmd.claimed_by && (
+                        <span className="px-1.5 py-0.5 rounded bg-sky-950/70 border border-sky-800/60 text-sky-300 font-semibold">
+                          Acc: {accountNameById(cmd.claimed_by)}
+                        </span>
+                      )}
+                      {!cmd.claimed_by && cmd.allowed_accounts?.length > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-800/60 text-emerald-300 font-semibold">
+                          Chỉ định: {cmd.allowed_accounts.map(accountNameById).join(', ')}
+                        </span>
+                      )}
+                    </div>
                     {cmd.status === 'failed' && (
                       <button
                         onClick={() => handleRetry(cmd)}

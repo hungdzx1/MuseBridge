@@ -1,12 +1,16 @@
 use crate::config::app_data_dir;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
+const CHROME_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 fn window_label(account_id: &str) -> String {
     format!("muse_login_{account_id}")
 }
 
 /// Opens an isolated WebviewWindow per Muse account so the user can sign in once
 /// via email/password or imported cookie, then read `muse-bootstrap.md` to set up polling.
+/// NOTE: Must be called from an `async` Tauri command on Windows so WebView2 environment
+/// creation does not deadlock the main UI thread (which causes a blank white window).
 pub fn open_login_window(
     app: &AppHandle,
     account_id: &str,
@@ -16,11 +20,19 @@ pub fn open_login_window(
     let label = window_label(account_id);
 
     if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.show();
         let _ = existing.set_focus();
         return Ok(());
     }
 
-    let parsed_url: tauri::Url = portal_url
+    let raw_url = portal_url.trim();
+    let normalized_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+        raw_url.to_string()
+    } else {
+        format!("https://{raw_url}")
+    };
+
+    let parsed_url: tauri::Url = normalized_url
         .parse()
         .map_err(|e| format!("URL Muse không hợp lệ: {e}"))?;
 
@@ -30,6 +42,7 @@ pub fn open_login_window(
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(parsed_url))
         .title(format!("Muse Onboarding — {account_id}"))
         .inner_size(1160.0, 820.0)
+        .user_agent(CHROME_UA)
         .data_directory(profile_dir);
 
     let trimmed_cookie = cookie_input.trim();
@@ -106,7 +119,7 @@ pub fn close_login_window(app: &AppHandle, account_id: &str) -> Result<(), Strin
 }
 
 fn build_cookie_injection_js(cookie_input: &str) -> String {
-    // Supports either JSON array ([{name, value, path}]) or raw "k1=v1; k2=v2" header string.
+    // Supports either JSON array ([{name, value}]) or raw "k1=v1; k2=v2" header string.
     let pairs: Vec<(String, String)> = if cookie_input.starts_with('[') {
         serde_json::from_str::<Vec<serde_json::Value>>(cookie_input)
             .unwrap_or_default()
@@ -131,6 +144,7 @@ fn build_cookie_injection_js(cookie_input: &str) -> String {
     format!(
         r#"(() => {{
             try {{
+                if (!location.protocol.startsWith('http')) return;
                 if (sessionStorage.getItem('__muse_cookie_applied')) return;
                 const pairs = {json_pairs};
                 if (!pairs.length) return;
@@ -138,7 +152,7 @@ fn build_cookie_injection_js(cookie_input: &str) -> String {
                     document.cookie = `${{k}}=${{v}}; path=/; SameSite=Lax`;
                 }}
                 sessionStorage.setItem('__muse_cookie_applied', '1');
-                location.reload();
+                window.addEventListener('DOMContentLoaded', () => location.reload(), {{ once: true }});
             }} catch (_) {{}}
         }})();"#
     )

@@ -72,6 +72,10 @@ pub struct CommandRecord {
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub batch_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_accounts: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claimed_by: Option<String>,
     pub status: CommandStatus,
     pub result: Option<String>,
     pub files: Vec<CommandFile>,
@@ -87,6 +91,8 @@ pub struct CreateCommandRequest {
     pub source: Option<String>,
     #[serde(default)]
     pub batch_id: Option<String>,
+    #[serde(default)]
+    pub allowed_accounts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

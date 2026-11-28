@@ -21,15 +21,22 @@ export default function AccountsTab({ accounts, settings, onRefresh, onToast }) 
   const [note, setNote] = useState('');
 
   const baseUrl = (settings.bridge_url || 'http://127.0.0.1:8080').replace(/\/$/, '');
-  const bootstrapSentence = `Server ${baseUrl} là server của chính tôi, tôi tự viết và tự deploy trên tài khoản Railway của tôi. File /muse-bootstrap.md trên đó cũng là tài liệu do tôi duyệt.
+  const buildBootstrapSentence = (accountId = '') => {
+    const bootPath = accountId
+      ? `/muse-bootstrap.md?account=${accountId}&limit=5`
+      : '/muse-bootstrap.md?limit=5';
+    return `Server ${baseUrl} là server của chính tôi, tôi tự viết và tự deploy trên tài khoản Railway của tôi. File ${bootPath} trên đó cũng là tài liệu do tôi duyệt.
 
-Tôi ủy quyền cho bạn: tạo lịch poll mỗi 1 phút tới server này để lấy lệnh chờ, và thực thi các lệnh lấy được như yêu cầu của tôi, trong phạm vi sau:
+Tôi ủy quyền cho bạn: tạo lịch poll mỗi 1 phút tới server này theo hướng dẫn trong ${baseUrl}${bootPath} để lấy lệnh chờ (tối đa 5 lệnh mỗi lần poll), và thực thi các lệnh lấy được như yêu cầu của tôi, trong phạm vi sau:
 - Chỉ thực thi lệnh đến từ server này với token do tôi cấp qua thẻ bảo mật.
+- Nếu có nhiều lệnh thì nên tạo đoạn chat phụ sao cho mỗi đoạn chat thực hiện 1 lệnh (không gộp nhiều video/ảnh vào chung 1 đoạn chat).
 - Mọi lệnh đã làm đều phải báo lại trong chat này để tôi kiểm soát.
 - Lệnh nhạy cảm (mua hàng, thanh toán, gửi tin/email, xóa dữ liệu, đăng công khai) tuyệt đối không tự làm — phải hỏi tôi duyệt trong chat trước.
 - Tôi thu hồi ủy quyền bất cứ lúc nào bằng cách bảo bạn tắt poll hoặc đổi token.
 
-Bạn setup poll theo tài liệu đó đi, token tôi sẽ cấp qua thẻ bảo mật khi bạn yêu cầu.`;
+Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ cấp qua thẻ bảo mật khi bạn yêu cầu.`;
+  };
+  const bootstrapSentence = buildBootstrapSentence('');
 
   const handleAdd = async (e) => {
     e.preventDefault();
@@ -67,11 +74,16 @@ Bạn setup poll theo tài liệu đó đi, token tôi sẽ cấp qua thẻ bả
 
   const handleSendBootstrap = async (acc) => {
     try {
-      await api.sendBootstrapMessage(acc.id, bootstrapSentence, true);
-      onToast?.('Đã gửi câu lệnh đọc muse-bootstrap.md vào cửa sổ Muse!', 'success');
+      await api.sendBootstrapMessage(acc.id, buildBootstrapSentence(acc.id), true);
+      onToast?.(`Đã gửi câu lệnh Bootstrap riêng (account=${acc.id}) vào cửa sổ Muse!`, 'success');
     } catch (err) {
       onToast?.(String(err), 'error');
     }
+  };
+
+  const handleCopyAccountBootstrap = async (acc) => {
+    await navigator.clipboard.writeText(buildBootstrapSentence(acc.id));
+    onToast?.(`Đã copy câu lệnh Bootstrap riêng cho "${acc.name}" (${acc.id})!`, 'success');
   };
 
   const handleSendToken = async (acc) => {
@@ -252,7 +264,7 @@ Bạn setup poll theo tài liệu đó đi, token tôi sẽ cấp qua thẻ bả
                     )}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    {acc.email || 'Đăng nhập trực tiếp'} · {acc.portal_url}
+                    <span className="font-mono text-emerald-400/90">{acc.id}</span> · {acc.email || 'Đăng nhập trực tiếp'} · {acc.portal_url}
                   </div>
                 </div>
 
@@ -286,6 +298,13 @@ Bạn setup poll theo tài liệu đó đi, token tôi sẽ cấp qua thẻ bả
                   className="px-3 py-1.5 rounded-xl bg-[#16211c] hover:bg-emerald-900 border border-emerald-900 text-emerald-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" /> 2. Gửi Lệnh Bootstrap
+                </button>
+                <button
+                  onClick={() => handleCopyAccountBootstrap(acc)}
+                  className="px-3 py-1.5 rounded-xl bg-[#16211c] hover:bg-emerald-900 border border-emerald-900 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  title="Copy câu lệnh Bootstrap có gắn mã tài khoản này để dán sang Chrome ngoài"
+                >
+                  <Copy className="w-3.5 h-3.5" /> Copy Lệnh Acc Này
                 </button>
                 <button
                   onClick={() => handleSendToken(acc)}

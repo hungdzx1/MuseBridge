@@ -17,6 +17,13 @@ use uuid::Uuid;
 #[derive(Debug, Deserialize)]
 pub struct ListCommandsQuery {
     pub status: Option<String>,
+    pub account: Option<String>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ClaimQuery {
+    pub account: Option<String>,
 }
 
 fn err_json(status: StatusCode, msg: impl Into<String>) -> axum::response::Response {
@@ -46,8 +53,14 @@ pub async fn create_command(
         .filter(|s| !s.is_empty());
 
     let id = Uuid::new_v4().simple().to_string()[..12].to_string();
+    let allowed: Vec<String> = payload
+        .allowed_accounts
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
 
-    match state.db.create_command(&id, text, source, batch_id) {
+    match state.db.create_command(&id, text, source, batch_id, &allowed) {
         Ok(cmd) => (StatusCode::CREATED, Json(cmd)).into_response(),
         Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
@@ -70,7 +83,13 @@ pub async fn list_commands(
         },
     };
 
-    match state.db.list_commands(status_filter) {
+    let account_filter = query
+        .account
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    match state.db.list_commands(status_filter, account_filter, query.limit) {
         Ok(rows) => {
             let commands = rows
                 .into_iter()
@@ -87,14 +106,24 @@ pub async fn list_commands(
 pub async fn claim_command(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
+    Query(query): Query<ClaimQuery>,
 ) -> impl IntoResponse {
-    match state.db.claim_command(&id) {
+    let claimed_by = query
+        .account
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    match state.db.claim_command(&id, claimed_by) {
         Ok(Some((cmd, files))) => {
             let signed = attach_signed_files(cmd, files, |f| state.storage.create_download_url(f));
             (StatusCode::OK, Json(signed)).into_response()
         }
         Ok(None) => err_json(StatusCode::NOT_FOUND, "command not found"),
         Err(ClaimError::AlreadyClaimed) => err_json(StatusCode::CONFLICT, "already claimed"),
+        Err(ClaimError::NotAllowedForAccount) => {
+            err_json(StatusCode::FORBIDDEN, "command is assigned to another account")
+        }
         Err(ClaimError::Internal(e)) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }

@@ -197,6 +197,7 @@ export default function App() {
         <main className="flex-1 min-w-0 min-h-0 p-5 overflow-hidden">
           {activeTab === 'batch' && (
             <BatchCreateTab
+              accounts={accounts}
               onSubmitted={() => {
                 refreshCommands();
                 setActiveTab('monitor');
@@ -209,6 +210,7 @@ export default function App() {
             <LiveMonitorTab
               commands={commands}
               counts={counts}
+              accounts={accounts}
               outputDir={settings.output_dir}
               onRefresh={refreshCommands}
               onToast={showToast}

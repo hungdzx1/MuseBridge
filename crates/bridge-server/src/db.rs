@@ -40,6 +40,8 @@ impl Database {
                 text TEXT NOT NULL,
                 source TEXT NOT NULL DEFAULT 'my-tool',
                 batch_id TEXT,
+                allowed_accounts TEXT NOT NULL DEFAULT '[]',
+                claimed_by TEXT,
                 status TEXT NOT NULL DEFAULT 'pending',
                 result TEXT,
                 created_at TEXT NOT NULL,
@@ -69,6 +71,13 @@ impl Database {
         )
         .map_err(|e| format!("Failed to migrate SQLite: {e}"))?;
 
+        // Safe non-destructive migrations for existing bridge.db volumes
+        let _ = conn.execute(
+            "ALTER TABLE commands ADD COLUMN allowed_accounts TEXT NOT NULL DEFAULT '[]'",
+            [],
+        );
+        let _ = conn.execute("ALTER TABLE commands ADD COLUMN claimed_by TEXT", []);
+
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -80,13 +89,17 @@ impl Database {
         text: &str,
         source: &str,
         batch_id: Option<&str>,
+        allowed_accounts: &[String],
     ) -> Result<CommandRecord, String> {
         let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let allowed_json =
+            serde_json::to_string(allowed_accounts).unwrap_or_else(|_| "[]".to_string());
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
-            "INSERT INTO commands (id, text, source, batch_id, status, result, created_at, updated_at, claimed_at)
-             VALUES (?1, ?2, ?3, ?4, 'pending', NULL, ?5, ?5, NULL)",
-            params![id, text, source, batch_id, now],
+            "INSERT INTO commands
+             (id, text, source, batch_id, allowed_accounts, claimed_by, status, result, created_at, updated_at, claimed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, 'pending', NULL, ?6, ?6, NULL)",
+            params![id, text, source, batch_id, allowed_json, now],
         )
         .map_err(|e| format!("DB insert command failed: {e}"))?;
 
@@ -95,6 +108,8 @@ impl Database {
             text: text.to_string(),
             source: source.to_string(),
             batch_id: batch_id.map(str::to_string),
+            allowed_accounts: allowed_accounts.to_vec(),
+            claimed_by: None,
             status: CommandStatus::Pending,
             result: None,
             files: vec![],
@@ -108,24 +123,10 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let row = conn
             .query_row(
-                "SELECT id, text, source, batch_id, status, result, created_at, updated_at, claimed_at
+                "SELECT id, text, source, batch_id, allowed_accounts, claimed_by, status, result, created_at, updated_at, claimed_at
                  FROM commands WHERE id = ?1",
                 params![id],
-                |r| {
-                    let status_str: String = r.get(4)?;
-                    Ok(CommandRecord {
-                        id: r.get(0)?,
-                        text: r.get(1)?,
-                        source: r.get(2)?,
-                        batch_id: r.get(3)?,
-                        status: CommandStatus::from_str(&status_str).unwrap_or(CommandStatus::Pending),
-                        result: r.get(5)?,
-                        files: vec![],
-                        created_at: r.get(6)?,
-                        updated_at: r.get(7)?,
-                        claimed_at: r.get(8)?,
-                    })
-                },
+                row_to_command,
             )
             .optional()
             .map_err(|e| format!("DB get_command failed: {e}"))?;
@@ -142,82 +143,89 @@ impl Database {
     pub fn list_commands(
         &self,
         status_filter: Option<CommandStatus>,
+        account_filter: Option<&str>,
+        limit: Option<usize>,
     ) -> Result<Vec<(CommandRecord, Vec<StoredFileRow>)>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut results = Vec::new();
 
-        // BE-REQUIREMENTS 4.3: status=pending must be FIFO (oldest first), max 20
+        // BE-REQUIREMENTS 4.3: status=pending must be FIFO (oldest first)
         let (sql, is_filtered) = match status_filter {
             Some(CommandStatus::Pending) => (
-                "SELECT id, text, source, batch_id, status, result, created_at, updated_at, claimed_at
-                 FROM commands WHERE status = ?1 ORDER BY created_at ASC, rowid ASC LIMIT 20",
+                "SELECT id, text, source, batch_id, allowed_accounts, claimed_by, status, result, created_at, updated_at, claimed_at
+                 FROM commands WHERE status = ?1 ORDER BY created_at ASC, rowid ASC LIMIT 100",
                 true,
             ),
             Some(_) => (
-                "SELECT id, text, source, batch_id, status, result, created_at, updated_at, claimed_at
+                "SELECT id, text, source, batch_id, allowed_accounts, claimed_by, status, result, created_at, updated_at, claimed_at
                  FROM commands WHERE status = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 200",
                 true,
             ),
             None => (
-                "SELECT id, text, source, batch_id, status, result, created_at, updated_at, claimed_at
+                "SELECT id, text, source, batch_id, allowed_accounts, claimed_by, status, result, created_at, updated_at, claimed_at
                  FROM commands ORDER BY created_at DESC, rowid DESC LIMIT 200",
                 false,
             ),
         };
 
         let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
-        let mapper = |r: &rusqlite::Row| -> rusqlite::Result<CommandRecord> {
-            let status_str: String = r.get(4)?;
-            Ok(CommandRecord {
-                id: r.get(0)?,
-                text: r.get(1)?,
-                source: r.get(2)?,
-                batch_id: r.get(3)?,
-                status: CommandStatus::from_str(&status_str).unwrap_or(CommandStatus::Pending),
-                result: r.get(5)?,
-                files: vec![],
-                created_at: r.get(6)?,
-                updated_at: r.get(7)?,
-                claimed_at: r.get(8)?,
-            })
-        };
-
         let cmds: Vec<CommandRecord> = if is_filtered {
             let s = status_filter.unwrap().as_str();
-            stmt.query_map(params![s], mapper)
+            stmt.query_map(params![s], row_to_command)
                 .map_err(|e| e.to_string())?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| e.to_string())?
         } else {
-            stmt.query_map([], mapper)
+            stmt.query_map([], row_to_command)
                 .map_err(|e| e.to_string())?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| e.to_string())?
         };
 
+        let max_items = match status_filter {
+            Some(CommandStatus::Pending) => {
+                let default_lim = if account_filter.is_some() { 5 } else { 20 };
+                limit.unwrap_or(default_lim).clamp(1, 20)
+            }
+            _ => limit.unwrap_or(200).clamp(1, 200),
+        };
+
         for cmd in cmds {
+            if let Some(acc) = account_filter {
+                if !cmd.allowed_accounts.is_empty() && !cmd.allowed_accounts.iter().any(|a| a == acc) {
+                    continue;
+                }
+            }
             let files = load_files_for_command(&conn, &cmd.id)?;
             results.push((cmd, files));
+            if results.len() >= max_items {
+                break;
+            }
         }
 
         Ok(results)
     }
 
     /// Atomic claim: returns Ok(Some(..)) if claimed, Ok(None) if command does not exist,
-    /// Err("already_claimed") if command exists but is not pending.
+    /// Err(AlreadyClaimed) if command exists but is not pending.
     pub fn claim_command(
         &self,
         id: &str,
+        claimed_by: Option<&str>,
     ) -> Result<Option<(CommandRecord, Vec<StoredFileRow>)>, ClaimError> {
         let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let conn = self.conn.lock().map_err(|e| ClaimError::Internal(e.to_string()))?;
 
-        let existing: Option<String> = conn
-            .query_row("SELECT status FROM commands WHERE id = ?1", params![id], |r| r.get(0))
+        let existing: Option<(String, String)> = conn
+            .query_row(
+                "SELECT status, allowed_accounts FROM commands WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .optional()
             .map_err(|e| ClaimError::Internal(e.to_string()))?;
 
-        let Some(status) = existing else {
+        let Some((status, allowed_json)) = existing else {
             return Ok(None);
         };
 
@@ -225,11 +233,19 @@ impl Database {
             return Err(ClaimError::AlreadyClaimed);
         }
 
+        // Enforce account restriction if both allowed_accounts and claimed_by are specified
+        if let Some(acc) = claimed_by {
+            let allowed: Vec<String> = serde_json::from_str(&allowed_json).unwrap_or_default();
+            if !allowed.is_empty() && !allowed.iter().any(|a| a == acc) {
+                return Err(ClaimError::NotAllowedForAccount);
+            }
+        }
+
         let affected = conn
             .execute(
-                "UPDATE commands SET status = 'processing', claimed_at = ?1, updated_at = ?1
-                 WHERE id = ?2 AND status = 'pending'",
-                params![now, id],
+                "UPDATE commands SET status = 'processing', claimed_by = ?1, claimed_at = ?2, updated_at = ?2
+                 WHERE id = ?3 AND status = 'pending'",
+                params![claimed_by, now, id],
             )
             .map_err(|e| ClaimError::Internal(e.to_string()))?;
 
@@ -337,7 +353,7 @@ impl Database {
         let count = conn
             .execute(
                 "UPDATE commands
-                 SET status = 'pending', claimed_at = NULL, updated_at = ?1
+                 SET status = 'pending', claimed_by = NULL, claimed_at = NULL, updated_at = ?1
                  WHERE status = 'processing' AND claimed_at IS NOT NULL AND claimed_at < ?2",
                 params![now, cutoff],
             )
@@ -348,6 +364,7 @@ impl Database {
 
 pub enum ClaimError {
     AlreadyClaimed,
+    NotAllowedForAccount,
     Internal(String),
 }
 
@@ -355,6 +372,26 @@ pub enum SubmitResultError {
     InvalidStatus,
     AlreadyFinalized,
     Internal(String),
+}
+
+fn row_to_command(r: &rusqlite::Row) -> rusqlite::Result<CommandRecord> {
+    let allowed_json: String = r.get(4)?;
+    let allowed_accounts: Vec<String> = serde_json::from_str(&allowed_json).unwrap_or_default();
+    let status_str: String = r.get(6)?;
+    Ok(CommandRecord {
+        id: r.get(0)?,
+        text: r.get(1)?,
+        source: r.get(2)?,
+        batch_id: r.get(3)?,
+        allowed_accounts,
+        claimed_by: r.get(5)?,
+        status: CommandStatus::from_str(&status_str).unwrap_or(CommandStatus::Pending),
+        result: r.get(7)?,
+        files: vec![],
+        created_at: r.get(8)?,
+        updated_at: r.get(9)?,
+        claimed_at: r.get(10)?,
+    })
 }
 
 fn load_files_for_command(conn: &Connection, command_id: &str) -> Result<Vec<StoredFileRow>, String> {

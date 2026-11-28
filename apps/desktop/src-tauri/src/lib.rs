@@ -88,7 +88,7 @@ fn delete_account(app: AppHandle, account_id: String) -> Result<Vec<MuseAccount>
 }
 
 #[tauri::command]
-fn open_muse_login(
+async fn open_muse_login(
     app: AppHandle,
     account_id: String,
     portal_url: String,

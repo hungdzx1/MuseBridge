@@ -17,12 +17,19 @@ function isVideoFile(name = '') {
   return /\.(mp4|mov|webm|mkv)$/i.test(name);
 }
 
-export default function BatchCreateTab({ onSubmitted, onToast }) {
+export default function BatchCreateTab({ accounts = [], onSubmitted, onToast }) {
   const [globalPrompt, setGlobalPrompt] = useState(
     'Remake video/ảnh này thành phiên bản chất lượng cao, ánh sáng đẹp tự nhiên, giữ đúng sản phẩm và bố cục.'
   );
+  const [selectedAccounts, setSelectedAccounts] = useState([]); // [] = Auto (all accounts)
   const [items, setItems] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+
+  const toggleAccount = (accId) => {
+    setSelectedAccounts((prev) =>
+      prev.includes(accId) ? prev.filter((id) => id !== accId) : [...prev, accId]
+    );
+  };
 
   useEffect(() => {
     let unlisten = null;
@@ -113,6 +120,7 @@ export default function BatchCreateTab({ onSubmitted, onToast }) {
         client_id: it.client_id,
         prompt: it.prompt.trim(),
         file_path: it.file_path,
+        allowed_accounts: selectedAccounts,
       }));
       const summary = await api.submitBatch(payload);
       if (summary.failed === 0) {
@@ -161,6 +169,52 @@ export default function BatchCreateTab({ onSubmitted, onToast }) {
             <Plus className="w-4 h-4" /> Thêm Yêu Cầu Text
           </button>
         </div>
+      </div>
+
+      {/* Target Account Selector */}
+      <div className="bg-[#121b17] border border-emerald-950 rounded-2xl p-3.5 flex flex-wrap items-center gap-2">
+        <span className="text-xs font-bold text-emerald-300 mr-1">Tài khoản chạy lô này:</span>
+        <button
+          type="button"
+          onClick={() => setSelectedAccounts([])}
+          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+            selectedAccounts.length === 0
+              ? 'bg-emerald-600 text-white border-emerald-500'
+              : 'bg-[#0d1210] text-slate-300 border-emerald-950 hover:border-emerald-700'
+          }`}
+        >
+          Tự động (Tất cả acc)
+        </button>
+
+        {accounts.map((acc) => {
+          const picked = selectedAccounts.includes(acc.id);
+          return (
+            <button
+              key={acc.id}
+              type="button"
+              onClick={() => toggleAccount(acc.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition cursor-pointer ${
+                picked
+                  ? 'bg-emerald-600 text-white border-emerald-500'
+                  : 'bg-[#0d1210] text-slate-300 border-emerald-950 hover:border-emerald-700'
+              }`}
+              title={`ID: ${acc.id}${acc.bootstrapped ? ' (Đã kích hoạt Poll)' : ' (Chưa setup Poll)'}`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  acc.bootstrapped ? 'bg-emerald-400' : 'bg-amber-400'
+                }`}
+              />
+              {acc.name}
+            </button>
+          );
+        })}
+
+        {accounts.length === 0 && (
+          <span className="text-[11px] text-slate-500">
+            (Thêm tài khoản ở tab Tài Khoản Muse để chỉ định riêng từng acc)
+          </span>
+        )}
       </div>
 
       {/* Global Prompt Box */}

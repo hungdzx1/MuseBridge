@@ -15,6 +15,8 @@ pub struct BatchInputItem {
     pub client_id: String,
     pub prompt: String,
     pub file_path: Option<String>,
+    #[serde(default)]
+    pub allowed_accounts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -204,6 +206,7 @@ async fn submit_single_item(
         text: prompt.to_string(),
         source: Some("muse-bridge-desktop".to_string()),
         batch_id: Some(batch_id.to_string()),
+        allowed_accounts: item.allowed_accounts.clone(),
     };
 
     let create_resp = client
