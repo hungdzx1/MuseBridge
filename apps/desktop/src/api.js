@@ -27,6 +27,13 @@ export const api = {
   sendBootstrapMessage: (accountId, text, autoSubmit = false) =>
     invoke('send_bootstrap_message', { accountId, text, autoSubmit }),
   closeMuseLogin: (accountId) => invoke('close_muse_login', { accountId }),
+  wakeAccountPoll: (accountId, portalUrl, cookieInput, wakeMessage) =>
+    invoke('wake_account_poll', { accountId, portalUrl, cookieInput, wakeMessage }),
+
+  bridgeStatus: () => invoke('bridge_status'),
+  bridgeHeartbeat: () => invoke('bridge_heartbeat'),
+  bridgePause: () => invoke('bridge_pause'),
+  bridgeStopAll: () => invoke('bridge_stop_all'),
 
   onBatchProgress: (cb) => listen('batch:progress', (e) => cb(e.payload)),
 

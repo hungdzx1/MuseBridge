@@ -89,6 +89,27 @@ pub async fn list_commands(
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
+    let bridge_state = state.db.get_bridge_state(600).unwrap_or(muse_shared::BridgeControlState {
+        active: true,
+        stop_poll: false,
+        last_heartbeat_at: None,
+        updated_at: String::new(),
+    });
+
+    // When Muse polls status=pending while Bridge is paused or stop_poll is set,
+    // return empty commands immediately with bridge_active/stop_poll flags.
+    if status_filter == Some(CommandStatus::Pending) && (!bridge_state.active || bridge_state.stop_poll) {
+        return (
+            StatusCode::OK,
+            Json(CommandsListResponse {
+                commands: vec![],
+                bridge_active: bridge_state.active,
+                stop_poll: bridge_state.stop_poll,
+            }),
+        )
+            .into_response();
+    }
+
     match state.db.list_commands(status_filter, account_filter, query.limit) {
         Ok(rows) => {
             let commands = rows
@@ -97,7 +118,15 @@ pub async fn list_commands(
                     attach_signed_files(cmd, files, |f| state.storage.create_download_url(f))
                 })
                 .collect();
-            (StatusCode::OK, Json(CommandsListResponse { commands })).into_response()
+            (
+                StatusCode::OK,
+                Json(CommandsListResponse {
+                    commands,
+                    bridge_active: bridge_state.active,
+                    stop_poll: bridge_state.stop_poll,
+                }),
+            )
+                .into_response()
         }
         Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e),
     }

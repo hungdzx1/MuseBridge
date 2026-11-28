@@ -17,11 +17,19 @@ function isVideoFile(name = '') {
   return /\.(mp4|mov|webm|mkv)$/i.test(name);
 }
 
-export default function BatchCreateTab({ accounts = [], onSubmitted, onToast }) {
+export default function BatchCreateTab({
+  accounts = [],
+  bridgeUrl = '',
+  bridgeStopped = false,
+  onWakeBridge,
+  onSubmitted,
+  onToast,
+}) {
   const [globalPrompt, setGlobalPrompt] = useState(
     'Remake video/ảnh này thành phiên bản chất lượng cao, ánh sáng đẹp tự nhiên, giữ đúng sản phẩm và bố cục.'
   );
   const [selectedAccounts, setSelectedAccounts] = useState([]); // [] = Auto (all accounts)
+  const [autoWakePoll, setAutoWakePoll] = useState(false);
   const [items, setItems] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -116,6 +124,38 @@ export default function BatchCreateTab({ accounts = [], onSubmitted, onToast }) 
 
     setSubmitting(true);
     try {
+      // Ensure Bridge Server is awake before queueing
+      await onWakeBridge?.();
+
+      // Optionally wake selected account(s) silently via saved Webview profile
+      if (autoWakePoll || bridgeStopped) {
+        const targets =
+          selectedAccounts.length > 0
+            ? accounts.filter((a) => selectedAccounts.includes(a.id))
+            : accounts.filter((a) => a.bootstrapped);
+        const cleanBase = (bridgeUrl || '').replace(/\/$/, '');
+        for (const acc of targets) {
+          const msg = `Bật lại lịch poll mỗi 1 phút tới ${cleanBase}/commands?status=pending&account=${acc.id}&limit=5 (khi claim kèm ?account=${acc.id}, tách đoạn chat phụ 1 lệnh = 1 chat phụ, dùng token đã lưu).`;
+          try {
+            const res = await api.wakeAccountPoll(
+              acc.id,
+              acc.portal_url || 'https://muse.ai',
+              acc.cookie_input || '',
+              msg
+            );
+            if (res?.needs_manual) {
+              await navigator.clipboard.writeText(msg).catch(() => {});
+              onToast?.(
+                `Acc "${acc.name}" chưa có phiên Webview lưu trên app — đã copy sẵn câu bật lại Poll để bạn dán sang Chrome!`,
+                'warn'
+              );
+            }
+          } catch {
+            // non-fatal, continue submitting batch
+          }
+        }
+      }
+
       const payload = items.map((it) => ({
         client_id: it.client_id,
         prompt: it.prompt.trim(),
@@ -215,6 +255,16 @@ export default function BatchCreateTab({ accounts = [], onSubmitted, onToast }) 
             (Thêm tài khoản ở tab Tài Khoản Muse để chỉ định riêng từng acc)
           </span>
         )}
+
+        <label className="ml-auto flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={autoWakePoll || bridgeStopped}
+            onChange={(e) => setAutoWakePoll(e.target.checked)}
+            className="accent-emerald-500"
+          />
+          Gửi ngầm lệnh bật lại Poll cho acc đã chọn
+        </label>
       </div>
 
       {/* Global Prompt Box */}

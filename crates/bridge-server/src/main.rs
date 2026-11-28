@@ -61,7 +61,7 @@ async fn main() {
         }
     });
 
-    // Protected /commands routes requiring `Authorization: Bearer <MUSE_BRIDGE_TOKEN>`
+    // Protected /commands & /bridge routes requiring `Authorization: Bearer <MUSE_BRIDGE_TOKEN>`
     let protected = Router::new()
         .route(
             "/commands",
@@ -76,6 +76,10 @@ async fn main() {
             "/commands/{id}/result",
             post(routes::commands::submit_result),
         )
+        .route("/bridge/status", get(routes::control::get_status))
+        .route("/bridge/heartbeat", post(routes::control::heartbeat))
+        .route("/bridge/pause", post(routes::control::pause))
+        .route("/bridge/stop-all", post(routes::control::stop_all))
         .route_layer(middleware::from_fn_with_state(
             config.bridge_token.clone(),
             auth::require_bearer_token,

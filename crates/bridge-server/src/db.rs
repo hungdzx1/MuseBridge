@@ -1,5 +1,5 @@
-use chrono::{Duration, Utc};
-use muse_shared::{CommandFile, CommandRecord, CommandStatus, FileDirection};
+use chrono::{DateTime, Duration, Utc};
+use muse_shared::{BridgeControlState, CommandFile, CommandRecord, CommandStatus, FileDirection};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -67,9 +67,24 @@ impl Database {
 
             CREATE INDEX IF NOT EXISTS idx_command_files_command_id
                 ON command_files(command_id);
+
+            CREATE TABLE IF NOT EXISTS bridge_state (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                active INTEGER NOT NULL DEFAULT 1,
+                stop_poll INTEGER NOT NULL DEFAULT 0,
+                last_heartbeat_at TEXT,
+                updated_at TEXT NOT NULL
+            );
             ",
         )
         .map_err(|e| format!("Failed to migrate SQLite: {e}"))?;
+
+        let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let _ = conn.execute(
+            "INSERT OR IGNORE INTO bridge_state (id, active, stop_poll, last_heartbeat_at, updated_at)
+             VALUES (1, 1, 0, NULL, ?1)",
+            params![now],
+        );
 
         // Safe non-destructive migrations for existing bridge.db volumes
         let _ = conn.execute(
@@ -359,6 +374,67 @@ impl Database {
             )
             .map_err(|e| e.to_string())?;
         Ok(count)
+    }
+
+    pub fn touch_heartbeat(&self) -> Result<BridgeControlState, String> {
+        let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE bridge_state SET active = 1, stop_poll = 0, last_heartbeat_at = ?1, updated_at = ?1 WHERE id = 1",
+            params![now],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(BridgeControlState {
+            active: true,
+            stop_poll: false,
+            last_heartbeat_at: Some(now.clone()),
+            updated_at: now,
+        })
+    }
+
+    pub fn set_bridge_control(&self, active: bool, stop_poll: bool) -> Result<BridgeControlState, String> {
+        let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE bridge_state SET active = ?1, stop_poll = ?2, updated_at = ?3 WHERE id = 1",
+            params![if active { 1 } else { 0 }, if stop_poll { 1 } else { 0 }, now],
+        )
+        .map_err(|e| e.to_string())?;
+        drop(conn);
+        self.get_bridge_state(600)
+    }
+
+    /// Reads bridge control state. If Desktop app previously sent a heartbeat and stopped
+    /// sending heartbeats for > `heartbeat_timeout_secs` (default 10 min), auto-pauses (`active = false`).
+    pub fn get_bridge_state(&self, heartbeat_timeout_secs: i64) -> Result<BridgeControlState, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut state = conn
+            .query_row(
+                "SELECT active, stop_poll, last_heartbeat_at, updated_at FROM bridge_state WHERE id = 1",
+                [],
+                |r| {
+                    Ok(BridgeControlState {
+                        active: r.get::<_, i64>(0)? != 0,
+                        stop_poll: r.get::<_, i64>(1)? != 0,
+                        last_heartbeat_at: r.get(2)?,
+                        updated_at: r.get(3)?,
+                    })
+                },
+            )
+            .map_err(|e| e.to_string())?;
+
+        if state.active {
+            if let Some(ref hb) = state.last_heartbeat_at {
+                if let Ok(ts) = DateTime::parse_from_rfc3339(hb) {
+                    let age = Utc::now().signed_duration_since(ts.with_timezone(&Utc)).num_seconds();
+                    if age > heartbeat_timeout_secs {
+                        state.active = false;
+                    }
+                }
+            }
+        }
+
+        Ok(state)
     }
 }
 

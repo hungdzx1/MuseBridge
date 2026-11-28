@@ -6,8 +6,9 @@ mod onboarding;
 use accounts::{CreateAccountPayload, MuseAccount};
 use bridge_client::{BatchInputItem, BatchSubmitSummary};
 use config::DesktopSettings;
-use muse_shared::{CommandRecord, HealthResponse};
-use tauri::AppHandle;
+use muse_shared::{BridgeControlState, CommandRecord, HealthResponse};
+use onboarding::WakeAccountResult;
+use tauri::{AppHandle, Manager, WindowEvent};
 
 #[tauri::command]
 fn get_settings(app: AppHandle) -> Result<DesktopSettings, String> {
@@ -112,11 +113,58 @@ fn close_muse_login(app: AppHandle, account_id: String) -> Result<(), String> {
     onboarding::close_login_window(&app, &account_id)
 }
 
+#[tauri::command]
+async fn wake_account_poll(
+    app: AppHandle,
+    account_id: String,
+    portal_url: String,
+    cookie_input: String,
+    wake_message: String,
+) -> Result<WakeAccountResult, String> {
+    onboarding::wake_account_silently(&app, &account_id, &portal_url, &cookie_input, &wake_message)
+        .await
+}
+
+#[tauri::command]
+async fn bridge_status(app: AppHandle) -> Result<BridgeControlState, String> {
+    bridge_client::send_bridge_control(&app, "status").await
+}
+
+#[tauri::command]
+async fn bridge_heartbeat(app: AppHandle) -> Result<BridgeControlState, String> {
+    bridge_client::send_bridge_control(&app, "heartbeat").await
+}
+
+#[tauri::command]
+async fn bridge_pause(app: AppHandle) -> Result<BridgeControlState, String> {
+    bridge_client::send_bridge_control(&app, "pause").await
+}
+
+#[tauri::command]
+async fn bridge_stop_all(app: AppHandle) -> Result<BridgeControlState, String> {
+    bridge_client::send_bridge_control(&app, "stop-all").await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { .. } = event {
+                    let app = window.app_handle().clone();
+                    // Best-effort synchronous wait (max 1.5s) to pause Bridge Server immediately on app close
+                    let _ = tauri::async_runtime::block_on(async move {
+                        let _ = tokio::time::timeout(
+                            std::time::Duration::from_millis(1500),
+                            bridge_client::send_bridge_control(&app, "pause"),
+                        )
+                        .await;
+                    });
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
@@ -132,7 +180,12 @@ pub fn run() {
             delete_account,
             open_muse_login,
             send_bootstrap_message,
-            close_muse_login
+            close_muse_login,
+            wake_account_poll,
+            bridge_status,
+            bridge_heartbeat,
+            bridge_pause,
+            bridge_stop_all
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

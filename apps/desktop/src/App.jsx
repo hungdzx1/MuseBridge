@@ -7,6 +7,8 @@ import {
   Wifi,
   WifiOff,
   Sparkles,
+  PowerOff,
+  Power,
 } from 'lucide-react';
 import { api } from './api.js';
 import BatchCreateTab from './tabs/BatchCreateTab.jsx';
@@ -31,6 +33,7 @@ export default function App() {
     default_muse_url: 'https://muse.ai',
   });
   const [bridgeOnline, setBridgeOnline] = useState(false);
+  const [bridgeControl, setBridgeControl] = useState({ active: true, stop_poll: false });
   const [commands, setCommands] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [toast, setToast] = useState(null);
@@ -87,13 +90,57 @@ export default function App() {
     })();
   }, [refreshHealth, refreshCommands, refreshAccounts]);
 
-  // Auto-poll GET /commands for live monitor
+  // Auto-poll GET /commands for live monitor + 60s heartbeat to keep Bridge active while app is open
   useEffect(() => {
     if (!settings.bridge_url || !settings.bridge_token) return;
+    api
+      .bridgeHeartbeat()
+      .then((st) => {
+        if (st) setBridgeControl(st);
+      })
+      .catch(() => {});
+
     const ms = Math.max(2, Number(settings.poll_interval_sec) || 6) * 1000;
-    const timer = setInterval(refreshCommands, ms);
-    return () => clearInterval(timer);
-  }, [settings.bridge_url, settings.bridge_token, settings.poll_interval_sec, refreshCommands]);
+    const pollTimer = setInterval(refreshCommands, ms);
+    const hbTimer = setInterval(() => {
+      if (!bridgeControl.stop_poll) {
+        api
+          .bridgeHeartbeat()
+          .then((st) => {
+            if (st) setBridgeControl(st);
+          })
+          .catch(() => {});
+      }
+    }, 60000);
+
+    return () => {
+      clearInterval(pollTimer);
+      clearInterval(hbTimer);
+    };
+  }, [settings.bridge_url, settings.bridge_token, settings.poll_interval_sec, bridgeControl.stop_poll, refreshCommands]);
+
+  const handleStopAllPoll = async () => {
+    try {
+      const st = await api.bridgeStopAll();
+      setBridgeControl(st);
+      showToast(
+        'Đã phát lệnh TẮT HẲN LỊCH POLL cho toàn bộ tài khoản Muse! Khi nào muốn chạy lại hãy bấm "Bật lại Bridge" hoặc đánh thức từng acc.',
+        'warn'
+      );
+    } catch (err) {
+      showToast(String(err), 'error');
+    }
+  };
+
+  const handleResumeBridge = async () => {
+    try {
+      const st = await api.bridgeHeartbeat();
+      setBridgeControl(st);
+      showToast('Đã bật lại trạng thái hoạt động cho Bridge Server!', 'success');
+    } catch (err) {
+      showToast(String(err), 'error');
+    }
+  };
 
   const counts = {
     pending: commands.filter((c) => c.status === 'pending').length,
@@ -128,6 +175,24 @@ export default function App() {
             <span className="text-slate-600">·</span>
             <span className="text-emerald-400 font-bold">{counts.done} xong</span>
           </div>
+
+          {bridgeControl.stop_poll ? (
+            <button
+              onClick={handleResumeBridge}
+              className="px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-bold flex items-center gap-1.5 cursor-pointer transition"
+              title="Bật lại trạng thái hoạt động cho Bridge Server"
+            >
+              <Power className="w-3.5 h-3.5" /> Bật lại Bridge
+            </button>
+          ) : (
+            <button
+              onClick={handleStopAllPoll}
+              className="px-3 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 font-bold flex items-center gap-1.5 cursor-pointer transition"
+              title="Gửi lệnh stop_poll để toàn bộ tài khoản Muse tự hủy lịch quét khi bạn nghỉ lâu"
+            >
+              <PowerOff className="w-3.5 h-3.5" /> Tắt hẳn Poll
+            </button>
+          )}
 
           <button
             onClick={() => refreshHealth(settings.bridge_url)}
@@ -198,6 +263,9 @@ export default function App() {
           {activeTab === 'batch' && (
             <BatchCreateTab
               accounts={accounts}
+              bridgeUrl={settings.bridge_url}
+              bridgeStopped={bridgeControl.stop_poll}
+              onWakeBridge={handleResumeBridge}
               onSubmitted={() => {
                 refreshCommands();
                 setActiveTab('monitor');

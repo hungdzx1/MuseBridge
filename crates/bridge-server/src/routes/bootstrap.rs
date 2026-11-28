@@ -74,7 +74,10 @@ lấy lệnh pending → thực thi → trả kết quả + file (file lưu ở 
 1. Hỏi chủ tài khoản cấp **BRIDGE_TOKEN** qua kênh an toàn (không nhận token dán vào nơi công khai, không lưu token vào memory/file thường).
 2. Test: `GET {base_url}/healthz` phải trả `{{"ok":true}}`; `GET {base_url}{poll_path}` kèm `Authorization: Bearer <token>` phải trả `200` (danh sách rỗng cũng đạt).
 3. Tạo 1 lịch poll định kỳ theo chu kỳ ở mục 2, nội dung mỗi lần poll:
-   a. `GET {poll_path}` — không có lệnh thì kết thúc lặng lẽ (lấy tối đa {max_per_poll} lệnh mỗi lần poll để tránh quá tải).
+   a. `GET {poll_path}`:
+      - Nếu response có `"stop_poll": true`: **tắt/hủy lịch poll hiện tại ngay lập tức** và báo chủ tài khoản trong chat *"Đã tắt lịch poll theo lệnh ngắt từ Bridge"*.
+      - Nếu response có `"bridge_active": false` hoặc `"commands": []`: kết thúc lặng lẽ (không chạy thêm gì).
+      - Ngược lại lấy tối đa {max_per_poll} lệnh mỗi lần poll để tránh quá tải.
    b. **Tách đoạn chat phụ khi có nhiều lệnh**: nếu lần poll lấy về nhiều hơn 1 lệnh, hãy **tạo các đoạn chat phụ riêng sao cho mỗi đoạn chat phụ thực hiện đúng 1 lệnh** (không gộp nhiều video/ảnh vào chung 1 luồng chat để tránh lẫn ngữ cảnh).
    c. Với mỗi lệnh: gọi `POST {claim_path}` (nếu trả `409` hoặc `403` thì bỏ qua vì đã có tài khoản khác nhận) → thực thi nội dung `text` của lệnh như yêu cầu trực tiếp của chủ tài khoản.
    d. Cần file đầu vào: lấy `download_url` trong `files[]` (`direction: "input"`) của lệnh (BE ký mới mỗi lần đọc).

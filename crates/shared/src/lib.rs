@@ -95,9 +95,25 @@ pub struct CreateCommandRequest {
     pub allowed_accounts: Vec<String>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommandsListResponse {
     pub commands: Vec<CommandRecord>,
+    #[serde(default = "default_true")]
+    pub bridge_active: bool,
+    #[serde(default)]
+    pub stop_poll: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BridgeControlState {
+    pub active: bool,
+    pub stop_poll: bool,
+    pub last_heartbeat_at: Option<String>,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

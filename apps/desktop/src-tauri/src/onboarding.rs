@@ -1,5 +1,13 @@
 use crate::config::app_data_dir;
+use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WakeAccountResult {
+    pub sent: bool,
+    pub needs_manual: bool,
+    pub message: String,
+}
 
 const CHROME_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -116,6 +124,112 @@ pub fn close_login_window(app: &AppHandle, account_id: &str) -> Result<(), Strin
         let _ = win.close();
     }
     Ok(())
+}
+
+/// Silently opens a hidden WebviewWindow using the account's saved profile directory,
+/// sends the wake/resume poll message to Muse, then closes the hidden window.
+/// If the account has no saved Webview session on this machine (e.g. onboarded via external Chrome),
+/// returns `needs_manual: true` so the UI offers a 1-click Copy button.
+pub async fn wake_account_silently(
+    app: &AppHandle,
+    account_id: &str,
+    portal_url: &str,
+    cookie_input: &str,
+    wake_message: &str,
+) -> Result<WakeAccountResult, String> {
+    let profile_dir = app_data_dir(app)?.join("muse_profiles").join(account_id);
+    let has_saved_profile = profile_dir.exists()
+        && std::fs::read_dir(&profile_dir)
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(false);
+
+    if !has_saved_profile && cookie_input.trim().is_empty() {
+        return Ok(WakeAccountResult {
+            sent: false,
+            needs_manual: true,
+            message: "Tài khoản này chưa có phiên Webview lưu trên app (có thể đăng nhập bằng Chrome ngoài). Hãy copy câu bật lại Poll dán vào chat Muse.".to_string(),
+        });
+    }
+
+    let label = format!("muse_wake_{account_id}");
+    if let Some(old) = app.get_webview_window(&label) {
+        let _ = old.close();
+    }
+
+    let raw_url = portal_url.trim();
+    let normalized_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+        raw_url.to_string()
+    } else {
+        format!("https://{raw_url}")
+    };
+    let parsed_url: tauri::Url = normalized_url
+        .parse()
+        .map_err(|e| format!("URL Muse không hợp lệ: {e}"))?;
+
+    std::fs::create_dir_all(&profile_dir).map_err(|e| e.to_string())?;
+
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(parsed_url))
+        .title(format!("Muse Wake — {account_id}"))
+        .inner_size(1024.0, 720.0)
+        .visible(false)
+        .user_agent(CHROME_UA)
+        .data_directory(profile_dir);
+
+    if !cookie_input.trim().is_empty() {
+        let init_js = build_cookie_injection_js(cookie_input.trim());
+        builder = builder.initialization_script(&init_js);
+    }
+
+    let win = builder
+        .build()
+        .map_err(|e| format!("Không mở được Webview chạy ngầm: {e}"))?;
+
+    // Wait for Muse SPA to finish loading before injecting wake message
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+
+    let serialized = serde_json::to_string(wake_message).unwrap_or_else(|_| "\"\"".to_string());
+    let js = format!(
+        r#"(() => {{
+            const text = {serialized};
+            const selectors = ['textarea', '[contenteditable="true"][role="textbox"]', '[contenteditable="true"]', 'input[type="text"]'];
+            let el = null;
+            for (const s of selectors) {{
+                const found = Array.from(document.querySelectorAll(s)).find(c => c.offsetParent !== null && !c.disabled);
+                if (found) {{ el = found; break; }}
+            }}
+            if (!el) return;
+            el.focus();
+            if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {{
+                const proto = Object.getPrototypeOf(el);
+                const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+                if (setter) setter.call(el, text); else el.value = text;
+                el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+            }} else {{
+                document.execCommand('selectAll', false, null);
+                document.execCommand('insertText', false, text);
+                el.dispatchEvent(new InputEvent('input', {{ bubbles: true, data: text }}));
+            }}
+            setTimeout(() => {{
+                const btn = document.querySelector('button[type="submit"], button[aria-label*="Send" i], button[data-testid*="send" i]');
+                if (btn && !btn.disabled) btn.click();
+            }}, 300);
+        }})();"#
+    );
+
+    let eval_ok = win.eval(&js).is_ok();
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let _ = win.close();
+
+    Ok(WakeAccountResult {
+        sent: eval_ok,
+        needs_manual: !eval_ok,
+        message: if eval_ok {
+            "Đã gửi ngầm lệnh bật lại lịch Poll vào cửa sổ Muse!".to_string()
+        } else {
+            "Không gửi được lệnh ngầm — hãy dùng nút Copy dán vào chat Muse.".to_string()
+        },
+    })
 }
 
 fn build_cookie_injection_js(cookie_input: &str) -> String {

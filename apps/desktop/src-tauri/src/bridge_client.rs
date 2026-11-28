@@ -1,7 +1,7 @@
 use crate::config::load_settings;
 use muse_shared::{
-    CommandRecord, CommandsListResponse, CreateCommandRequest, FileDirection, HealthResponse,
-    UploadUrlRequest, UploadUrlResponse,
+    BridgeControlState, CommandRecord, CommandsListResponse, CreateCommandRequest, FileDirection,
+    HealthResponse, UploadUrlRequest, UploadUrlResponse,
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -326,6 +326,34 @@ pub async fn download_file_to_output(
         .map_err(|e| format!("Ghi file thất bại: {e}"))?;
 
     Ok(dest.to_string_lossy().to_string())
+}
+
+pub async fn send_bridge_control(app: &AppHandle, action: &str) -> Result<BridgeControlState, String> {
+    let cfg = load_settings(app)?;
+    if cfg.bridge_url.is_empty() || cfg.bridge_token.is_empty() {
+        return Err("Chưa cấu hình Bridge URL hoặc BRIDGE_TOKEN.".to_string());
+    }
+    let base = cfg.bridge_url.trim_end_matches('/');
+    let url = format!("{base}/bridge/{action}");
+    let client = http_client();
+    let req = if action == "status" {
+        client.get(&url)
+    } else {
+        client.post(&url)
+    };
+    let resp = req
+        .bearer_auth(&cfg.bridge_token)
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi gọi /bridge/{action}: {e}"))?;
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("/bridge/{action} trả về {code}: {body}"));
+    }
+    resp.json::<BridgeControlState>()
+        .await
+        .map_err(|e| format!("Parse BridgeControlState lỗi: {e}"))
 }
 
 fn guess_mime(filename: &str) -> &'static str {

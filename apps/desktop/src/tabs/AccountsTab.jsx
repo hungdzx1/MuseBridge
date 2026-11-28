@@ -86,6 +86,30 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
     onToast?.(`Đã copy câu lệnh Bootstrap riêng cho "${acc.name}" (${acc.id})!`, 'success');
   };
 
+  const handleWakeSilent = async (acc) => {
+    const wakeMsg = `Bật lại lịch poll mỗi 1 phút tới ${baseUrl}/commands?status=pending&account=${acc.id}&limit=5 (khi claim kèm ?account=${acc.id}, nếu có nhiều lệnh thì tạo đoạn chat phụ 1 lệnh = 1 chat phụ, dùng token đã lưu).`;
+    try {
+      onToast?.(`Đang gửi ngầm lệnh bật lại Poll cho "${acc.name}"...`, 'info');
+      const res = await api.wakeAccountPoll(
+        acc.id,
+        acc.portal_url || 'https://muse.ai',
+        acc.cookie_input || '',
+        wakeMsg
+      );
+      if (res?.sent) {
+        onToast?.(res.message, 'success');
+      } else {
+        await navigator.clipboard.writeText(wakeMsg).catch(() => {});
+        onToast?.(
+          `${res?.message || 'Chưa gửi ngầm được'} — đã tự copy câu bật Poll vào clipboard!`,
+          'warn'
+        );
+      }
+    } catch (err) {
+      onToast?.(String(err), 'error');
+    }
+  };
+
   const handleSendToken = async (acc) => {
     if (!settings.bridge_token) {
       onToast?.('Chưa có BRIDGE_TOKEN trong tab Cài đặt.', 'warn');
@@ -305,6 +329,13 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
                   title="Copy câu lệnh Bootstrap có gắn mã tài khoản này để dán sang Chrome ngoài"
                 >
                   <Copy className="w-3.5 h-3.5" /> Copy Lệnh Acc Này
+                </button>
+                <button
+                  onClick={() => handleWakeSilent(acc)}
+                  className="px-3 py-1.5 rounded-xl bg-sky-950/70 hover:bg-sky-900 border border-sky-800/70 text-sky-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  title="Mở ngầm Webview (ẩn) để gửi lệnh bật lại lịch Poll cho tài khoản này"
+                >
+                  Bật Poll Ngầm
                 </button>
                 <button
                   onClick={() => handleSendToken(acc)}
