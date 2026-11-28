@@ -110,6 +110,42 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
     }
   };
 
+  const handleUpdatePollRules = async (acc) => {
+    const updateMsg = `Cập nhật lịch poll bridge hiện tại theo bản mới tại ${baseUrl}/muse-bootstrap.md?account=${acc.id}&limit=5: dùng đường dẫn /commands?status=pending&account=${acc.id}&limit=5, khi claim kèm ?account=${acc.id}, nếu có nhiều lệnh thì tách đoạn chat phụ 1 lệnh = 1 chat phụ; nếu response có "stop_poll": true thì hủy lịch poll ngay lập tức và báo trong chat; nếu "bridge_active": false hoặc rỗng thì kết thúc lặng lẽ. Giữ nguyên token cũ.`;
+    // Always copy to clipboard as backup for external Chrome users
+    await navigator.clipboard.writeText(updateMsg).catch(() => {});
+    try {
+      // 1. If onboarding window is already open, send directly into it
+      await api.sendBootstrapMessage(acc.id, updateMsg, true);
+      onToast?.(`Đã gửi lệnh Cập Nhật Lịch Poll vào cửa sổ Muse của "${acc.name}"!`, 'success');
+      return;
+    } catch {
+      // Window not open — try silent Webview wake if saved profile exists
+    }
+    try {
+      onToast?.(`Đang gửi ngầm lệnh Cập Nhật Lịch Poll cho "${acc.name}"...`, 'info');
+      const res = await api.wakeAccountPoll(
+        acc.id,
+        acc.portal_url || 'https://muse.ai',
+        acc.cookie_input || '',
+        updateMsg
+      );
+      if (res?.sent) {
+        onToast?.(`Đã gửi ngầm lệnh Cập Nhật Lịch Poll cho "${acc.name}"!`, 'success');
+      } else {
+        onToast?.(
+          `Đã copy sẵn câu Cập Nhật Lịch Poll cho "${acc.name}" (${acc.id}) vào clipboard — bạn chỉ cần dán (Ctrl+V) vào chat Muse!`,
+          'warn'
+        );
+      }
+    } catch {
+      onToast?.(
+        `Đã copy sẵn câu Cập Nhật Lịch Poll cho "${acc.name}" (${acc.id}) vào clipboard — bạn chỉ cần dán (Ctrl+V) vào chat Muse!`,
+        'warn'
+      );
+    }
+  };
+
   const handleSendToken = async (acc) => {
     if (!settings.bridge_token) {
       onToast?.('Chưa có BRIDGE_TOKEN trong tab Cài đặt.', 'warn');
@@ -336,6 +372,13 @@ Bạn setup poll theo tài liệu ${baseUrl}${bootPath} đi, token tôi sẽ c�
                   title="Mở ngầm Webview (ẩn) để gửi lệnh bật lại lịch Poll cho tài khoản này"
                 >
                   Bật Poll Ngầm
+                </button>
+                <button
+                  onClick={() => handleUpdatePollRules(acc)}
+                  className="px-3 py-1.5 rounded-xl bg-amber-950/70 hover:bg-amber-900 border border-amber-700/70 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  title="Gửi lệnh cập nhật quy tắc poll mới (account ID, tách chat phụ, stop_poll) cho acc đã setup sẵn — tự copy vào clipboard nếu dùng Chrome ngoài"
+                >
+                  Cập Nhật Lịch Poll
                 </button>
                 <button
                   onClick={() => handleSendToken(acc)}
