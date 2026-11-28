@@ -265,13 +265,20 @@ async fn submit_single_item(
                 .await
                 .map_err(|e| format!("Parse upload-url thất bại: {e}"))?;
 
+            let trimmed_upload = up_data.upload_url.trim();
+            let final_upload_url = if trimmed_upload.starts_with("http://") || trimmed_upload.starts_with("https://") {
+                trimmed_upload.to_string()
+            } else {
+                format!("https://{trimmed_upload}")
+            };
+
             let put_resp = client
-                .put(&up_data.upload_url)
+                .put(&final_upload_url)
                 .header("Content-Type", content_type)
                 .body(bytes)
                 .send()
                 .await
-                .map_err(|e| format!("PUT file lên storage lỗi: {e}"))?;
+                .map_err(|e| format!("PUT file lên storage lỗi ({final_upload_url}): {e}"))?;
 
             if !put_resp.status().is_success() {
                 let code = put_resp.status();

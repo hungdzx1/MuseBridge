@@ -42,10 +42,14 @@ impl AppConfig {
             .and_then(|v| v.parse::<u16>().ok())
             .unwrap_or(8080);
 
-        let public_base_url = env::var("PUBLIC_BASE_URL")
-            .unwrap_or_else(|_| format!("http://127.0.0.1:{port}"))
-            .trim_end_matches('/')
-            .to_string();
+        let raw_base = env::var("PUBLIC_BASE_URL")
+            .unwrap_or_else(|_| format!("http://127.0.0.1:{port}"));
+        let trimmed_base = raw_base.trim().trim_end_matches('/');
+        let public_base_url = if trimmed_base.starts_with("http://") || trimmed_base.starts_with("https://") {
+            trimmed_base.to_string()
+        } else {
+            format!("https://{trimmed_base}")
+        };
 
         let poll_interval_minutes = env::var("POLL_INTERVAL_MINUTES")
             .ok()
