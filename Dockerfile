@@ -1,5 +1,5 @@
 # Multi-stage Dockerfile for Muse Bridge Server (deployable on Railway, Render, Fly.io, VPS)
-FROM rust:1-slim AS builder
+FROM rust:1-bookworm AS builder
 
 WORKDIR /app
 COPY Cargo.toml ./
@@ -20,7 +20,6 @@ ENV PORT=8080
 ENV DATABASE_PATH=/data/bridge.db
 ENV LOCAL_STORAGE_DIR=/data/files
 
-VOLUME ["/data"]
 EXPOSE 8080
 
 CMD ["muse-bridge-server"]
