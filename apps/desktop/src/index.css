@@ -22,3 +22,149 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #a1a1aa;
 }
+
+/* ===== Night Mode (High-Contrast Obsidian Monochrome) ===== */
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #111113;
+  color: #fafafa;
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
+}
+
+/* Workspace & Modal surface inversion (Sidebar stays obsidian in both modes) */
+html.dark .muse-workspace {
+  background-color: #111113;
+  color: #fafafa;
+}
+
+html.dark .muse-workspace .bg-white,
+html.dark .muse-workspace .bg-white\/70 {
+  background-color: #18181b;
+}
+
+html.dark .muse-workspace .bg-\[\#FAFAFA\],
+html.dark .muse-workspace .bg-zinc-50,
+html.dark .muse-workspace .bg-zinc-50\/50 {
+  background-color: #141417;
+}
+
+html.dark .muse-workspace .bg-zinc-100,
+html.dark .muse-workspace .bg-zinc-100\/90,
+html.dark .muse-workspace .bg-zinc-100\/80 {
+  background-color: #27272a;
+}
+
+html.dark .muse-workspace .bg-zinc-200,
+html.dark .muse-workspace .bg-zinc-200\/80 {
+  background-color: #3f3f46;
+}
+
+/* Invert pitch-black primary buttons/pills to crisp white in Night Mode */
+html.dark .muse-workspace .bg-zinc-950,
+html.dark .muse-workspace .bg-zinc-900 {
+  background-color: #fafafa;
+  color: #09090b;
+}
+
+html.dark .muse-workspace .bg-zinc-950:hover,
+html.dark .muse-workspace .bg-zinc-900:hover {
+  background-color: #e4e4e7;
+}
+
+/* Keep media preview containers black */
+html.dark .muse-workspace video,
+html.dark .muse-workspace img {
+  color: inherit;
+}
+
+/* Text hierarchy */
+html.dark .muse-workspace .text-zinc-950,
+html.dark .muse-workspace .text-zinc-900 {
+  color: #fafafa;
+}
+html.dark .muse-workspace .text-zinc-800,
+html.dark .muse-workspace .text-zinc-700 {
+  color: #e4e4e7;
+}
+html.dark .muse-workspace .text-zinc-600,
+html.dark .muse-workspace .text-zinc-500 {
+  color: #a1a1aa;
+}
+html.dark .muse-workspace .text-zinc-400 {
+  color: #71717a;
+}
+
+/* Borders & dividers */
+html.dark .muse-workspace .border-zinc-100,
+html.dark .muse-workspace .border-zinc-200,
+html.dark .muse-workspace .border-zinc-200\/80 {
+  border-color: #27272a;
+}
+html.dark .muse-workspace .border-zinc-300 {
+  border-color: #3f3f46;
+}
+html.dark .muse-workspace .border-zinc-900,
+html.dark .muse-workspace .border-zinc-950 {
+  border-color: #fafafa;
+}
+html.dark .muse-workspace .divide-zinc-100 > :not(:last-child) {
+  border-color: #27272a;
+}
+
+/* Hover states */
+html.dark .muse-workspace .hover\:bg-zinc-50:hover,
+html.dark .muse-workspace .hover\:bg-zinc-50\/70:hover,
+html.dark .muse-workspace .hover\:bg-zinc-100:hover {
+  background-color: #27272a;
+}
+html.dark .muse-workspace .hover\:bg-zinc-200:hover,
+html.dark .muse-workspace .hover\:bg-zinc-200\/70:hover {
+  background-color: #3f3f46;
+}
+html.dark .muse-workspace .hover\:text-zinc-950:hover,
+html.dark .muse-workspace .hover\:text-zinc-900:hover {
+  color: #ffffff;
+}
+
+/* Form controls */
+html.dark .muse-workspace input,
+html.dark .muse-workspace textarea,
+html.dark .muse-workspace select {
+  background-color: #111113;
+  color: #fafafa;
+  border-color: #27272a;
+}
+html.dark .muse-workspace option {
+  background-color: #18181b;
+  color: #fafafa;
+}
+
+/* Toggle switch knob stays visible when checked in Night Mode */
+html.dark .muse-workspace .bg-zinc-950 > .bg-white {
+  background-color: #09090b;
+}
+
+/* Status badges in Night Mode */
+html.dark .muse-workspace .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.35);
+}
+html.dark .muse-workspace .bg-rose-50 {
+  background-color: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.35);
+}
+html.dark .muse-workspace .bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+}

@@ -13,6 +13,8 @@ import {
   Inbox,
   PlayCircle,
   CheckCircle2,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { api } from './api.js';
 import BatchCreateTab from './tabs/BatchCreateTab.jsx';
@@ -42,6 +44,26 @@ export default function App() {
   const [accounts, setAccounts] = useState([]);
   const [prompts, setPrompts] = useState([]);
   const [toast, setToast] = useState(null);
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('muse_theme') || 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') root.classList.add('dark');
+    else root.classList.remove('dark');
+    try {
+      localStorage.setItem('muse_theme', theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
   const showToast = useCallback((message, type = 'info') => {
     setToast({ message, type, id: Date.now() });
@@ -263,8 +285,8 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Main White Workspace */}
-      <div className="flex-1 min-w-0 flex flex-col bg-white overflow-hidden">
+      {/* Main Workspace */}
+      <div className="muse-workspace flex-1 min-w-0 flex flex-col bg-white overflow-hidden transition-colors duration-200">
         {/* Minimal Top Header Bar */}
         <header className="h-14 shrink-0 px-6 flex items-center justify-end gap-2.5 border-b border-zinc-100">
           <div className="hidden lg:flex items-center gap-2 bg-zinc-100/90 text-zinc-700 rounded-full px-3.5 py-1.5 text-xs font-medium">
@@ -311,6 +333,14 @@ export default function App() {
           >
             {bridgeOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
             {bridgeOnline ? 'Bridge Online' : 'Bridge Offline'}
+          </button>
+
+          <button
+            onClick={toggleTheme}
+            className="w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center text-zinc-700 cursor-pointer transition"
+            title={theme === 'dark' ? 'Chuyển sang chế độ Sáng (Light)' : 'Chuyển sang chế độ Tối (Night)'}
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
 
           <button
