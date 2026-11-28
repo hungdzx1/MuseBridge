@@ -293,11 +293,13 @@ export default function LiveMonitorTab({ commands, counts, accounts = [], output
 
                   {/* Input Preview (compact when waiting/processing) */}
                   {outputFiles.length === 0 && inputFiles.length > 0 && (
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400 bg-[#0d1210] border border-emerald-950/60 rounded-xl p-2">
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-bold">
-                        Input
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400 bg-[#0d1210] border border-emerald-950/60 rounded-xl p-2">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-bold shrink-0">
+                        Input ({inputFiles.length})
                       </span>
-                      <span className="truncate">{inputFiles[0].filename}</span>
+                      <span className="truncate">
+                        {inputFiles.map((f) => f.filename).join(', ')}
+                      </span>
                     </div>
                   )}
 

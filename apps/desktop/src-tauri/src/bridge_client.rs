@@ -14,7 +14,10 @@ use uuid::Uuid;
 pub struct BatchInputItem {
     pub client_id: String,
     pub prompt: String,
+    #[serde(default)]
     pub file_path: Option<String>,
+    #[serde(default)]
+    pub file_paths: Vec<String>,
     #[serde(default)]
     pub allowed_accounts: Vec<String>,
 }
@@ -228,66 +231,75 @@ async fn submit_single_item(
         .await
         .map_err(|e| format!("Parse lệnh thất bại: {e}"))?;
 
-    // 2. If there is an input file, request upload-url & PUT bytes directly
-    if let Some(ref file_path) = item.file_path {
-        let p = Path::new(file_path);
-        if p.exists() && p.is_file() {
-            let bytes = tokio::fs::read(p)
-                .await
-                .map_err(|e| format!("Không đọc được file {}: {e}", file_path))?;
-            let filename = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("input.bin")
-                .to_string();
-            let content_type = guess_mime(&filename).to_string();
+    // 2. Upload all attached input files (supports 0..N images/videos per single command)
+    let mut all_paths: Vec<String> = item.file_paths.clone();
+    if let Some(ref single) = item.file_path {
+        if !single.trim().is_empty() && !all_paths.iter().any(|p| p == single) {
+            all_paths.push(single.clone());
+        }
+    }
 
-            let up_req = UploadUrlRequest {
-                filename,
-                content_type: content_type.clone(),
-                size: bytes.len() as u64,
-                direction: FileDirection::Input,
-            };
+    for file_path in all_paths {
+        let p = Path::new(&file_path);
+        if !p.exists() || !p.is_file() {
+            continue;
+        }
+        let bytes = tokio::fs::read(p)
+            .await
+            .map_err(|e| format!("Không đọc được file {}: {e}", file_path))?;
+        let filename = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("input.bin")
+            .to_string();
+        let content_type = guess_mime(&filename).to_string();
 
-            let up_resp = client
-                .post(format!("{base_url}/commands/{}/upload-url", created.id))
-                .bearer_auth(token)
-                .json(&up_req)
-                .send()
-                .await
-                .map_err(|e| format!("POST /upload-url lỗi: {e}"))?;
+        let up_req = UploadUrlRequest {
+            filename,
+            content_type: content_type.clone(),
+            size: bytes.len() as u64,
+            direction: FileDirection::Input,
+        };
 
-            if !up_resp.status().is_success() {
-                let code = up_resp.status();
-                let body = up_resp.text().await.unwrap_or_default();
-                return Err(format!("POST /upload-url trả {code}: {body}"));
-            }
+        let up_resp = client
+            .post(format!("{base_url}/commands/{}/upload-url", created.id))
+            .bearer_auth(token)
+            .json(&up_req)
+            .send()
+            .await
+            .map_err(|e| format!("POST /upload-url lỗi: {e}"))?;
 
-            let up_data: UploadUrlResponse = up_resp
-                .json()
-                .await
-                .map_err(|e| format!("Parse upload-url thất bại: {e}"))?;
+        if !up_resp.status().is_success() {
+            let code = up_resp.status();
+            let body = up_resp.text().await.unwrap_or_default();
+            return Err(format!("POST /upload-url trả {code}: {body}"));
+        }
 
-            let trimmed_upload = up_data.upload_url.trim();
-            let final_upload_url = if trimmed_upload.starts_with("http://") || trimmed_upload.starts_with("https://") {
+        let up_data: UploadUrlResponse = up_resp
+            .json()
+            .await
+            .map_err(|e| format!("Parse upload-url thất bại: {e}"))?;
+
+        let trimmed_upload = up_data.upload_url.trim();
+        let final_upload_url =
+            if trimmed_upload.starts_with("http://") || trimmed_upload.starts_with("https://") {
                 trimmed_upload.to_string()
             } else {
                 format!("https://{trimmed_upload}")
             };
 
-            let put_resp = client
-                .put(&final_upload_url)
-                .header("Content-Type", content_type)
-                .body(bytes)
-                .send()
-                .await
-                .map_err(|e| format!("PUT file lên storage lỗi ({final_upload_url}): {e}"))?;
+        let put_resp = client
+            .put(&final_upload_url)
+            .header("Content-Type", content_type)
+            .body(bytes)
+            .send()
+            .await
+            .map_err(|e| format!("PUT file lên storage lỗi ({final_upload_url}): {e}"))?;
 
-            if !put_resp.status().is_success() {
-                let code = put_resp.status();
-                let body = put_resp.text().await.unwrap_or_default();
-                return Err(format!("Storage PUT trả {code}: {body}"));
-            }
+        if !put_resp.status().is_success() {
+            let code = put_resp.status();
+            let body = put_resp.text().await.unwrap_or_default();
+            return Err(format!("Storage PUT trả {code}: {body}"));
         }
     }
 

@@ -10,11 +10,22 @@ import {
   CheckCircle2,
   AlertCircle,
   CopyCheck,
+  Layers,
+  X,
 } from 'lucide-react';
 import { api } from '../api.js';
 
 function isVideoFile(name = '') {
   return /\.(mp4|mov|webm|mkv)$/i.test(name);
+}
+
+function toMediaEntry(filePath) {
+  const name = filePath.split(/[\\/]/).pop() || 'file';
+  return {
+    path: filePath,
+    name,
+    isVideo: isVideoFile(name),
+  };
 }
 
 export default function BatchCreateTab({
@@ -60,27 +71,74 @@ export default function BatchCreateTab({
     };
   }, []);
 
-  const handlePickFiles = async () => {
+  // Mode 1: Pick multiple files -> each file becomes 1 separate command
+  const handlePickFilesSeparate = async () => {
     try {
       const selected = await api.pickMediaFiles();
       if (!selected) return;
       const list = Array.isArray(selected) ? selected : [selected];
-      const next = list.map((filePath, idx) => {
-        const name = filePath.split(/[\\/]/).pop() || `file_${idx + 1}`;
-        return {
-          client_id: `item_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
-          file_path: filePath,
-          name,
-          isVideo: isVideoFile(name),
-          prompt: globalPrompt,
-          uploadStatus: 'idle',
-          uploadMessage: '',
-        };
-      });
+      const next = list.map((filePath, idx) => ({
+        client_id: `item_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        files: [toMediaEntry(filePath)],
+        prompt: globalPrompt,
+        uploadStatus: 'idle',
+        uploadMessage: '',
+      }));
       setItems((prev) => [...prev, ...next]);
     } catch (err) {
       onToast?.(String(err), 'error');
     }
+  };
+
+  // Mode 2: Pick multiple files -> group ALL of them into 1 single command
+  const handlePickFilesGrouped = async () => {
+    try {
+      const selected = await api.pickMediaFiles();
+      if (!selected) return;
+      const list = Array.isArray(selected) ? selected : [selected];
+      if (!list.length) return;
+      setItems((prev) => [
+        ...prev,
+        {
+          client_id: `grp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          files: list.map(toMediaEntry),
+          prompt: globalPrompt,
+          uploadStatus: 'idle',
+          uploadMessage: '',
+        },
+      ]);
+    } catch (err) {
+      onToast?.(String(err), 'error');
+    }
+  };
+
+  // Add more images/videos into an existing command card
+  const handleAddFilesToItem = async (clientId) => {
+    try {
+      const selected = await api.pickMediaFiles();
+      if (!selected) return;
+      const list = (Array.isArray(selected) ? selected : [selected]).map(toMediaEntry);
+      setItems((prev) =>
+        prev.map((it) => {
+          if (it.client_id !== clientId) return it;
+          const existingPaths = new Set(it.files.map((f) => f.path));
+          const merged = [...it.files, ...list.filter((f) => !existingPaths.has(f.path))];
+          return { ...it, files: merged };
+        })
+      );
+    } catch (err) {
+      onToast?.(String(err), 'error');
+    }
+  };
+
+  const handleRemoveFileFromItem = (clientId, filePath) => {
+    setItems((prev) =>
+      prev.map((it) =>
+        it.client_id === clientId
+          ? { ...it, files: it.files.filter((f) => f.path !== filePath) }
+          : it
+      )
+    );
   };
 
   const handleAddTextOnly = () => {
@@ -88,9 +146,7 @@ export default function BatchCreateTab({
       ...prev,
       {
         client_id: `txt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        file_path: null,
-        name: 'Chỉ Prompt (không đính kèm file)',
-        isVideo: false,
+        files: [],
         prompt: globalPrompt,
         uploadStatus: 'idle',
         uploadMessage: '',
@@ -100,7 +156,7 @@ export default function BatchCreateTab({
 
   const applyGlobalToAll = () => {
     setItems((prev) => prev.map((it) => ({ ...it, prompt: globalPrompt })));
-    onToast?.('Đã áp dụng Prompt chung cho tất cả mục trong danh sách.', 'info');
+    onToast?.('Đã áp dụng Prompt chung cho tất cả lệnh trong danh sách.', 'info');
   };
 
   const updateItemPrompt = (clientId, prompt) => {
@@ -113,21 +169,19 @@ export default function BatchCreateTab({
 
   const handleSubmitBatch = async () => {
     if (!items.length) {
-      onToast?.('Hãy chọn ít nhất 1 ảnh/video (hoặc thêm yêu cầu text).', 'warn');
+      onToast?.('Hãy thêm ít nhất 1 lệnh trước khi gửi.', 'warn');
       return;
     }
     const emptyPrompt = items.find((i) => !i.prompt.trim());
     if (emptyPrompt) {
-      onToast?.(`Mục "${emptyPrompt.name}" đang thiếu Prompt.`, 'warn');
+      onToast?.('Có lệnh đang bị trống Prompt — hãy nhập mô tả yêu cầu.', 'warn');
       return;
     }
 
     setSubmitting(true);
     try {
-      // Ensure Bridge Server is awake before queueing
       await onWakeBridge?.();
 
-      // Optionally wake selected account(s) silently via saved Webview profile
       if (autoWakePoll || bridgeStopped) {
         const targets =
           selectedAccounts.length > 0
@@ -151,7 +205,7 @@ export default function BatchCreateTab({
               );
             }
           } catch {
-            // non-fatal, continue submitting batch
+            // non-fatal
           }
         }
       }
@@ -159,7 +213,7 @@ export default function BatchCreateTab({
       const payload = items.map((it) => ({
         client_id: it.client_id,
         prompt: it.prompt.trim(),
-        file_path: it.file_path,
+        file_paths: it.files.map((f) => f.path),
         allowed_accounts: selectedAccounts,
       }));
       const summary = await api.submitBatch(payload);
@@ -183,30 +237,40 @@ export default function BatchCreateTab({
     }
   };
 
+  const totalFiles = items.reduce((sum, it) => sum + it.files.length, 0);
+
   return (
     <div className="h-full flex flex-col gap-4 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-extrabold text-white">
-            Tạo Yêu Cầu Hàng Loạt (1 Đầu Vào = 1 Yêu Cầu)
+            Tạo Yêu Cầu Hàng Loạt (Hỗ Trợ 1 Hoặc Nhiều Ảnh/Video Trên 1 Lệnh)
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Chọn nhiều ảnh/video cùng lúc → đặt Prompt chung hoặc sửa riêng từng mục → đẩy thẳng lên Bridge Server để các acc Muse tự chia nhau xử lý.
+            Tạo nhanh mỗi file thành 1 lệnh riêng, HOẶC gộp nhiều ảnh/video vào chung 1 lệnh (và có thể bấm + Thêm file ngay trên từng thẻ).
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={handlePickFiles}
+            onClick={handlePickFilesGrouped}
             className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+            title="Chọn nhiều ảnh/video để gộp tất cả vào chung 1 lệnh duy nhất"
           >
-            <Upload className="w-4 h-4" /> Chọn Nhiều Ảnh / Video
+            <Layers className="w-4 h-4" /> + 1 Lệnh Nhiều Ảnh/Video
+          </button>
+          <button
+            onClick={handlePickFilesSeparate}
+            className="px-3.5 py-2 rounded-xl bg-[#16211c] hover:bg-emerald-900 border border-emerald-800 text-emerald-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+            title="Chọn nhiều file và tách thành nhiều lệnh riêng (1 file = 1 lệnh)"
+          >
+            <Upload className="w-4 h-4" /> Tách Mỗi File = 1 Lệnh
           </button>
           <button
             onClick={handleAddTextOnly}
-            className="px-3 py-2 rounded-xl bg-[#16211c] hover:bg-[#1e2d26] border border-emerald-900 text-emerald-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+            className="px-3 py-2 rounded-xl bg-[#16211c] hover:bg-[#1e2d26] border border-emerald-900 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
           >
-            <Plus className="w-4 h-4" /> Thêm Yêu Cầu Text
+            <Plus className="w-4 h-4" /> Thêm Lệnh Trống
           </button>
         </div>
       </div>
@@ -271,7 +335,7 @@ export default function BatchCreateTab({
       <div className="bg-[#121b17] border border-emerald-950 rounded-2xl p-4 flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
           <label className="text-xs font-bold text-emerald-300">
-            Prompt Chung Cho Cả Lô (tự điền khi thêm file mới)
+            Prompt Chung Cho Cả Lô (tự điền khi thêm lệnh mới)
           </label>
           {items.length > 0 && (
             <button
@@ -294,96 +358,140 @@ export default function BatchCreateTab({
       {/* Batch Items List */}
       <div className="flex-1 min-h-0 overflow-y-auto pr-1">
         {items.length === 0 ? (
-          <div
-            onClick={handlePickFiles}
-            className="h-full min-h-[220px] border-2 border-dashed border-emerald-900/70 hover:border-emerald-600/70 rounded-2xl bg-[#111916]/60 flex flex-col items-center justify-center text-center p-8 cursor-pointer transition"
-          >
-            <Upload className="w-10 h-10 text-emerald-500/70 mb-3" />
+          <div className="h-full min-h-[210px] border-2 border-dashed border-emerald-900/70 rounded-2xl bg-[#111916]/60 flex flex-col items-center justify-center text-center p-8 gap-3">
+            <Upload className="w-10 h-10 text-emerald-500/70" />
             <div className="text-sm font-bold text-white">
-              Bấm để chọn hàng loạt Ảnh hoặc Video đầu vào
+              Chọn cách thêm Ảnh / Video đầu vào
             </div>
-            <p className="text-xs text-slate-400 mt-1 max-w-md">
-              Mỗi ảnh (.jpg, .png, .webp) hoặc video (.mp4, .mov, .webm) sẽ tự động tạo thành 1 yêu cầu độc lập trên Bridge Server.
+            <p className="text-xs text-slate-400 max-w-lg">
+              Bạn có thể gộp nhiều ảnh/video (VD: ảnh nhân vật + nhiều ảnh sản phẩm + video mẫu) vào <strong>chung 1 lệnh</strong>, hoặc tách <strong>mỗi file thành 1 lệnh riêng</strong>.
             </p>
+            <div className="flex flex-wrap gap-2 mt-1">
+              <button
+                onClick={handlePickFilesGrouped}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Layers className="w-4 h-4" /> Tạo 1 Lệnh Gồm Nhiều Ảnh/Video
+              </button>
+              <button
+                onClick={handlePickFilesSeparate}
+                className="px-4 py-2 rounded-xl bg-[#16211c] hover:bg-emerald-900 border border-emerald-800 text-emerald-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Upload className="w-4 h-4" /> Tách Mỗi File = 1 Lệnh Riêng
+              </button>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pb-2">
             {items.map((item, idx) => (
               <div
                 key={item.client_id}
-                className="bg-[#121b17] border border-emerald-950 rounded-2xl p-3.5 flex gap-3"
+                className="bg-[#121b17] border border-emerald-950 rounded-2xl p-3.5 flex flex-col gap-2.5"
               >
-                {/* Thumbnail */}
-                <div className="w-24 h-24 shrink-0 rounded-xl bg-[#0b100e] border border-emerald-950 overflow-hidden flex items-center justify-center">
-                  {item.file_path ? (
-                    item.isVideo ? (
-                      <video
-                        src={api.toAssetUrl(item.file_path)}
-                        className="w-full h-full object-cover"
-                        muted
-                      />
-                    ) : (
-                      <img
-                        src={api.toAssetUrl(item.file_path)}
-                        alt={item.name}
-                        className="w-full h-full object-cover"
-                      />
-                    )
-                  ) : (
-                    <ImageIcon className="w-6 h-6 text-slate-600" />
-                  )}
-                </div>
+                {/* Card Header */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 text-[10px]">
+                      Lệnh #{idx + 1}
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {item.files.length > 0
+                        ? `${item.files.length} file đính kèm`
+                        : 'Chỉ Prompt (chưa đính kèm file)'}
+                    </span>
+                  </div>
 
-                {/* Details & Individual Prompt */}
-                <div className="flex-1 min-w-0 flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs font-bold text-white flex items-center gap-1.5 truncate">
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 text-[10px]">
-                        #{idx + 1}
-                      </span>
-                      {item.isVideo ? (
-                        <Video className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                      ) : (
-                        <ImageIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      )}
-                      <span className="truncate">{item.name}</span>
-                    </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => handleAddFilesToItem(item.client_id)}
+                      disabled={submitting}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-800 text-emerald-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      title="Đính kèm thêm ảnh hoặc video vào lệnh này"
+                    >
+                      <Plus className="w-3 h-3" /> Thêm Ảnh/Video
+                    </button>
                     <button
                       onClick={() => removeItem(item.client_id)}
                       disabled={submitting}
                       className="p-1 rounded-lg hover:bg-rose-950/70 text-slate-400 hover:text-rose-300 cursor-pointer"
+                      title="Xóa lệnh này"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
-
-                  <textarea
-                    rows={2}
-                    value={item.prompt}
-                    onChange={(e) => updateItemPrompt(item.client_id, e.target.value)}
-                    disabled={submitting}
-                    className="w-full bg-[#0d1210] border border-emerald-950 focus:border-emerald-500 rounded-lg p-2 text-[11px] text-slate-200 outline-none resize-none"
-                  />
-
-                  {item.uploadStatus !== 'idle' && (
-                    <div
-                      className={`text-[11px] flex items-center gap-1.5 font-semibold ${
-                        item.uploadStatus === 'queued'
-                          ? 'text-emerald-400'
-                          : item.uploadStatus === 'error'
-                            ? 'text-rose-400'
-                            : 'text-sky-300'
-                      }`}
-                    >
-                      {item.uploadStatus === 'uploading' && (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      )}
-                      {item.uploadStatus === 'queued' && <CheckCircle2 className="w-3.5 h-3.5" />}
-                      {item.uploadStatus === 'error' && <AlertCircle className="w-3.5 h-3.5" />}
-                      <span className="truncate">{item.uploadMessage}</span>
-                    </div>
-                  )}
                 </div>
+
+                {/* Multi-File Thumbnails Strip */}
+                {item.files.length > 0 && (
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    {item.files.map((f) => (
+                      <div
+                        key={f.path}
+                        className="relative w-20 h-20 shrink-0 rounded-xl bg-[#0b100e] border border-emerald-950 overflow-hidden group"
+                        title={f.name}
+                      >
+                        {f.isVideo ? (
+                          <video
+                            src={api.toAssetUrl(f.path)}
+                            className="w-full h-full object-cover"
+                            muted
+                          />
+                        ) : (
+                          <img
+                            src={api.toAssetUrl(f.path)}
+                            alt={f.name}
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                        <span className="absolute bottom-0 inset-x-0 bg-black/70 text-[9px] text-slate-200 px-1 py-0.5 truncate flex items-center gap-0.5">
+                          {f.isVideo ? (
+                            <Video className="w-2.5 h-2.5 text-sky-400 shrink-0" />
+                          ) : (
+                            <ImageIcon className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                          )}
+                          <span className="truncate">{f.name}</span>
+                        </span>
+                        {!submitting && (
+                          <button
+                            onClick={() => handleRemoveFileFromItem(item.client_id, f.path)}
+                            className="absolute top-1 right-1 w-4 h-4 rounded-full bg-black/80 hover:bg-rose-600 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                            title="Gỡ file này"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Individual Prompt */}
+                <textarea
+                  rows={2}
+                  value={item.prompt}
+                  onChange={(e) => updateItemPrompt(item.client_id, e.target.value)}
+                  disabled={submitting}
+                  className="w-full bg-[#0d1210] border border-emerald-950 focus:border-emerald-500 rounded-lg p-2 text-[11px] text-slate-200 outline-none resize-none"
+                />
+
+                {item.uploadStatus !== 'idle' && (
+                  <div
+                    className={`text-[11px] flex items-center gap-1.5 font-semibold ${
+                      item.uploadStatus === 'queued'
+                        ? 'text-emerald-400'
+                        : item.uploadStatus === 'error'
+                          ? 'text-rose-400'
+                          : 'text-sky-300'
+                    }`}
+                  >
+                    {item.uploadStatus === 'uploading' && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    )}
+                    {item.uploadStatus === 'queued' && <CheckCircle2 className="w-3.5 h-3.5" />}
+                    {item.uploadStatus === 'error' && <AlertCircle className="w-3.5 h-3.5" />}
+                    <span className="truncate">{item.uploadMessage}</span>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -393,7 +501,8 @@ export default function BatchCreateTab({
       {/* Footer Action */}
       <div className="shrink-0 pt-2 border-t border-emerald-950/80 flex items-center justify-between gap-3">
         <div className="text-xs text-slate-400">
-          Tổng số yêu cầu trong lô: <strong className="text-white">{items.length}</strong>
+          Tổng số lệnh: <strong className="text-white">{items.length}</strong> · Tổng file đính kèm:{' '}
+          <strong className="text-emerald-300">{totalFiles}</strong>
         </div>
         <div className="flex items-center gap-2">
           {items.length > 0 && (
@@ -413,7 +522,7 @@ export default function BatchCreateTab({
             {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             {submitting
               ? 'Đang đẩy lô lên Bridge...'
-              : `Gửi ${items.length} Yêu Cầu Lên Bridge Server`}
+              : `Gửi ${items.length} Lệnh (${totalFiles} File) Lên Bridge`}
           </button>
         </div>
       </div>
