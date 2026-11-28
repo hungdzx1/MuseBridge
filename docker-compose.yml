@@ -1,0 +1,17 @@
+services:
+  bridge-server:
+    build: .
+    container_name: muse-bridge-server
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_PATH=/data/bridge.db
+      - LOCAL_STORAGE_DIR=/data/files
+    volumes:
+      - bridge_data:/data
+
+volumes:
+  bridge_data:
