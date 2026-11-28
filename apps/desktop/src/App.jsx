@@ -36,6 +36,7 @@ export default function App() {
   const [bridgeControl, setBridgeControl] = useState({ active: true, stop_poll: false });
   const [commands, setCommands] = useState([]);
   const [accounts, setAccounts] = useState([]);
+  const [prompts, setPrompts] = useState([]);
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((message, type = 'info') => {
@@ -84,6 +85,8 @@ export default function App() {
           await refreshCommands();
         }
         await refreshAccounts();
+        const prms = await api.listPrompts().catch(() => []);
+        setPrompts(prms || []);
       } catch {
         // running outside tauri preview
       }
@@ -263,6 +266,8 @@ export default function App() {
           {activeTab === 'batch' && (
             <BatchCreateTab
               accounts={accounts}
+              prompts={prompts}
+              onPromptsChange={setPrompts}
               bridgeUrl={settings.bridge_url}
               bridgeStopped={bridgeControl.stop_poll}
               onWakeBridge={handleResumeBridge}
@@ -279,6 +284,8 @@ export default function App() {
               commands={commands}
               counts={counts}
               accounts={accounts}
+              prompts={prompts}
+              onPromptsChange={setPrompts}
               outputDir={settings.output_dir}
               onRefresh={refreshCommands}
               onToast={showToast}

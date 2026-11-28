@@ -11,6 +11,13 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct ReuseInputFile {
+    pub filename: String,
+    pub content_type: String,
+    pub download_url: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct BatchInputItem {
     pub client_id: String,
     pub prompt: String,
@@ -18,6 +25,8 @@ pub struct BatchInputItem {
     pub file_path: Option<String>,
     #[serde(default)]
     pub file_paths: Vec<String>,
+    #[serde(default)]
+    pub reuse_files: Vec<ReuseInputFile>,
     #[serde(default)]
     pub allowed_accounts: Vec<String>,
 }
@@ -300,6 +309,73 @@ async fn submit_single_item(
             let code = put_resp.status();
             let body = put_resp.text().await.unwrap_or_default();
             return Err(format!("Storage PUT trả {code}: {body}"));
+        }
+    }
+
+    // 3. Re-attach remote input files when regenerating an existing command
+    for rf in &item.reuse_files {
+        if rf.download_url.trim().is_empty() {
+            continue;
+        }
+        let dl_resp = client
+            .get(rf.download_url.trim())
+            .send()
+            .await
+            .map_err(|e| format!("Không tải lại được file gốc {}: {e}", rf.filename))?;
+        if !dl_resp.status().is_success() {
+            return Err(format!(
+                "Tải lại file gốc {} trả về HTTP {}",
+                rf.filename,
+                dl_resp.status()
+            ));
+        }
+        let bytes = dl_resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
+        let content_type = if rf.content_type.trim().is_empty() {
+            guess_mime(&rf.filename).to_string()
+        } else {
+            rf.content_type.clone()
+        };
+
+        let up_req = UploadUrlRequest {
+            filename: rf.filename.clone(),
+            content_type: content_type.clone(),
+            size: bytes.len() as u64,
+            direction: FileDirection::Input,
+        };
+        let up_resp = client
+            .post(format!("{base_url}/commands/{}/upload-url", created.id))
+            .bearer_auth(token)
+            .json(&up_req)
+            .send()
+            .await
+            .map_err(|e| format!("POST /upload-url (reuse) lỗi: {e}"))?;
+        if !up_resp.status().is_success() {
+            let code = up_resp.status();
+            let body = up_resp.text().await.unwrap_or_default();
+            return Err(format!("POST /upload-url (reuse) trả {code}: {body}"));
+        }
+        let up_data: UploadUrlResponse = up_resp
+            .json()
+            .await
+            .map_err(|e| format!("Parse upload-url thất bại: {e}"))?;
+        let trimmed_upload = up_data.upload_url.trim();
+        let final_upload_url =
+            if trimmed_upload.starts_with("http://") || trimmed_upload.starts_with("https://") {
+                trimmed_upload.to_string()
+            } else {
+                format!("https://{trimmed_upload}")
+            };
+        let put_resp = client
+            .put(&final_upload_url)
+            .header("Content-Type", content_type)
+            .body(bytes)
+            .send()
+            .await
+            .map_err(|e| format!("PUT file gốc lên storage lỗi: {e}"))?;
+        if !put_resp.status().is_success() {
+            let code = put_resp.status();
+            let body = put_resp.text().await.unwrap_or_default();
+            return Err(format!("Storage PUT (reuse) trả {code}: {body}"));
         }
     }
 

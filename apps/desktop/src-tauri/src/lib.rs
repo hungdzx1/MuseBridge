@@ -2,12 +2,14 @@ mod accounts;
 mod bridge_client;
 mod config;
 mod onboarding;
+mod prompts;
 
 use accounts::{CreateAccountPayload, MuseAccount};
 use bridge_client::{BatchInputItem, BatchSubmitSummary};
 use config::DesktopSettings;
 use muse_shared::{BridgeControlState, CommandRecord, HealthResponse};
 use onboarding::WakeAccountResult;
+use prompts::{CreatePromptPayload, SavedPrompt};
 use tauri::{AppHandle, Manager, WindowEvent};
 
 #[tauri::command]
@@ -145,6 +147,21 @@ async fn bridge_stop_all(app: AppHandle) -> Result<BridgeControlState, String> {
     bridge_client::send_bridge_control(&app, "stop-all").await
 }
 
+#[tauri::command]
+fn list_prompts(app: AppHandle) -> Result<Vec<SavedPrompt>, String> {
+    prompts::list_prompts(&app)
+}
+
+#[tauri::command]
+fn add_prompt(app: AppHandle, payload: CreatePromptPayload) -> Result<Vec<SavedPrompt>, String> {
+    prompts::add_prompt(&app, payload)
+}
+
+#[tauri::command]
+fn delete_prompt(app: AppHandle, prompt_id: String) -> Result<Vec<SavedPrompt>, String> {
+    prompts::delete_prompt(&app, &prompt_id)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -185,7 +202,10 @@ pub fn run() {
             bridge_status,
             bridge_heartbeat,
             bridge_pause,
-            bridge_stop_all
+            bridge_stop_all,
+            list_prompts,
+            add_prompt,
+            delete_prompt
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

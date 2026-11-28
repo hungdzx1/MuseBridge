@@ -35,6 +35,10 @@ export const api = {
   bridgePause: () => invoke('bridge_pause'),
   bridgeStopAll: () => invoke('bridge_stop_all'),
 
+  listPrompts: () => invoke('list_prompts'),
+  addPrompt: (payload) => invoke('add_prompt', { payload }),
+  deletePrompt: (promptId) => invoke('delete_prompt', { promptId }),
+
   onBatchProgress: (cb) => listen('batch:progress', (e) => cb(e.payload)),
 
   pickMediaFiles: () =>

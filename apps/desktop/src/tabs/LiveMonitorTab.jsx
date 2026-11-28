@@ -9,6 +9,11 @@ import {
   FolderOpen,
   RotateCcw,
   Search,
+  X,
+  Plus,
+  Send,
+  Bookmark,
+  BookmarkPlus,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -36,11 +41,27 @@ const STATUS_META = {
   },
 };
 
-export default function LiveMonitorTab({ commands, counts, accounts = [], outputDir, onRefresh, onToast }) {
+export default function LiveMonitorTab({
+  commands,
+  counts,
+  accounts = [],
+  prompts = [],
+  onPromptsChange,
+  outputDir,
+  onRefresh,
+  onToast,
+}) {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [downloadingId, setDownloadingId] = useState('');
-  const [retryingId, setRetryingId] = useState('');
+
+  // Regenerate Modal state
+  const [regenCmd, setRegenCmd] = useState(null);
+  const [regenPrompt, setRegenPrompt] = useState('');
+  const [regenAccounts, setRegenAccounts] = useState([]);
+  const [regenKeepInputs, setRegenKeepInputs] = useState(true);
+  const [regenExtraFiles, setRegenExtraFiles] = useState([]); // local file paths
+  const [regenSubmitting, setRegenSubmitting] = useState(false);
 
   const accountNameById = (id) => {
     const found = accounts.find((a) => a.id === id);
@@ -90,24 +111,84 @@ export default function LiveMonitorTab({ commands, counts, accounts = [], output
     onToast?.(`Đã tải về ${ok}/${outputs.length} file kết quả!`, 'success');
   };
 
-  const handleRetry = async (cmd) => {
-    setRetryingId(cmd.id);
+  const openRegenerateModal = (cmd) => {
+    setRegenCmd(cmd);
+    setRegenPrompt(cmd.text || '');
+    setRegenAccounts(cmd.allowed_accounts || []);
+    setRegenKeepInputs(true);
+    setRegenExtraFiles([]);
+  };
+
+  const toggleRegenAccount = (accId) => {
+    setRegenAccounts((prev) =>
+      prev.includes(accId) ? prev.filter((id) => id !== accId) : [...prev, accId]
+    );
+  };
+
+  const handlePickRegenFiles = async () => {
     try {
-      await api.submitBatch([
+      const selected = await api.pickMediaFiles();
+      if (!selected) return;
+      const list = Array.isArray(selected) ? selected : [selected];
+      setRegenExtraFiles((prev) => Array.from(new Set([...prev, ...list])));
+    } catch (err) {
+      onToast?.(String(err), 'error');
+    }
+  };
+
+  const handleSaveRegenPrompt = async () => {
+    if (!regenPrompt.trim()) return;
+    try {
+      const updated = await api.addPrompt({ title: '', content: regenPrompt.trim() });
+      onPromptsChange?.(updated);
+      onToast?.('Đã lưu Prompt này vào kho mẫu!', 'success');
+    } catch (err) {
+      onToast?.(String(err), 'error');
+    }
+  };
+
+  const handleSubmitRegenerate = async () => {
+    if (!regenPrompt.trim()) {
+      onToast?.('Prompt không được để trống.', 'warn');
+      return;
+    }
+    setRegenSubmitting(true);
+    try {
+      const origInputs = regenKeepInputs
+        ? (regenCmd?.files || [])
+            .filter((f) => f.direction === 'input' && f.download_url)
+            .map((f) => ({
+              filename: f.filename,
+              content_type: f.content_type || 'application/octet-stream',
+              download_url: f.download_url,
+            }))
+        : [];
+
+      const summary = await api.submitBatch([
         {
-          client_id: `retry_${Date.now()}`,
-          prompt: cmd.text,
-          file_path: null,
+          client_id: `regen_${Date.now()}`,
+          prompt: regenPrompt.trim(),
+          file_paths: regenExtraFiles,
+          reuse_files: origInputs,
+          allowed_accounts: regenAccounts,
         },
       ]);
-      await onRefresh?.();
-      onToast?.(`Đã đưa yêu cầu #${cmd.id} vào lại hàng đợi!`, 'success');
+
+      if (summary.succeeded > 0) {
+        onToast?.(`Đã tạo lại lệnh mới từ #${regenCmd.id} và đưa vào hàng đợi!`, 'success');
+        setRegenCmd(null);
+        await onRefresh?.();
+      } else {
+        onToast?.('Không thể tạo lại lệnh. Kiểm tra kết nối Bridge.', 'error');
+      }
     } catch (err) {
       onToast?.(String(err), 'error');
     } finally {
-      setRetryingId('');
+      setRegenSubmitting(false);
     }
   };
+
+  const regenOrigInputs = (regenCmd?.files || []).filter((f) => f.direction === 'input');
 
   return (
     <div className="h-full flex flex-col gap-4 overflow-hidden">
@@ -118,7 +199,7 @@ export default function LiveMonitorTab({ commands, counts, accounts = [], output
             Kết Quả Đang Chạy & Xem Trước Trực Quan
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Tự động đồng bộ từ Bridge Server — theo dõi tiến độ từng lệnh và xem trước ảnh/video ngay khi Muse hoàn thành.
+            Tự động đồng bộ từ Bridge Server — theo dõi tiến độ từng lệnh, xem trước ảnh/video, tải về hoặc bấm <strong>Tạo lại</strong> để sửa prompt & tùy chọn.
           </p>
         </div>
 
@@ -291,7 +372,7 @@ export default function LiveMonitorTab({ commands, counts, accounts = [], output
                     </div>
                   )}
 
-                  {/* Input Preview (compact when waiting/processing) */}
+                  {/* Input Preview */}
                   {outputFiles.length === 0 && inputFiles.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400 bg-[#0d1210] border border-emerald-950/60 rounded-xl p-2">
                       <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-bold shrink-0">
@@ -336,15 +417,14 @@ export default function LiveMonitorTab({ commands, counts, accounts = [], output
                         </span>
                       )}
                     </div>
-                    {cmd.status === 'failed' && (
-                      <button
-                        onClick={() => handleRetry(cmd)}
-                        disabled={retryingId === cmd.id}
-                        className="px-2.5 py-1 rounded-lg bg-[#16211c] hover:bg-emerald-900 text-emerald-300 font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <RotateCcw className="w-3 h-3" /> Chạy lại
-                      </button>
-                    )}
+
+                    <button
+                      onClick={() => openRegenerateModal(cmd)}
+                      className="px-2.5 py-1 rounded-lg bg-[#16211c] hover:bg-emerald-800 border border-emerald-900 text-emerald-200 font-bold flex items-center gap-1 cursor-pointer transition"
+                      title="Tạo lại lệnh này với prompt, tài khoản hoặc file mới"
+                    >
+                      <RotateCcw className="w-3 h-3" /> Tạo lại
+                    </button>
                   </div>
                 </div>
               );
@@ -352,6 +432,179 @@ export default function LiveMonitorTab({ commands, counts, accounts = [], output
           </div>
         )}
       </div>
+
+      {/* Regenerate Modal */}
+      {regenCmd && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-[#111916] border border-emerald-800/80 rounded-2xl shadow-2xl p-5 flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-emerald-400" />
+                  Tạo Lại Từ Lệnh #{regenCmd.id}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Chỉnh sửa Prompt, chọn lại tài khoản hoặc thay đổi/bổ sung ảnh/video đầu vào trước khi gửi.
+                </p>
+              </div>
+              <button
+                onClick={() => setRegenCmd(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Prompt Editor + Saved Prompts */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-emerald-300">Prompt mới</label>
+                <button
+                  type="button"
+                  onClick={handleSaveRegenPrompt}
+                  className="text-[11px] px-2.5 py-1 rounded-lg bg-[#16211c] hover:bg-emerald-900 border border-emerald-800 text-emerald-200 font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" /> Lưu vào kho Prompt
+                </button>
+              </div>
+              <textarea
+                rows={4}
+                value={regenPrompt}
+                onChange={(e) => setRegenPrompt(e.target.value)}
+                className="w-full bg-[#0d1210] border border-emerald-950 focus:border-emerald-500 rounded-xl p-3 text-xs text-white outline-none resize-none"
+              />
+              {prompts.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                    <Bookmark className="w-3 h-3 text-emerald-400" /> Chọn mẫu:
+                  </span>
+                  {prompts.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setRegenPrompt(p.content)}
+                      className="px-2 py-0.5 rounded-lg bg-[#0d1210] hover:bg-emerald-950 border border-emerald-900 text-[11px] text-emerald-200 font-semibold cursor-pointer max-w-[170px] truncate"
+                      title={p.content}
+                    >
+                      {p.title}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Target Account Picker */}
+            <div className="flex flex-col gap-2">
+              <label className="text-xs font-bold text-emerald-300">Tài khoản Muse thực hiện</label>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRegenAccounts([])}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                    regenAccounts.length === 0
+                      ? 'bg-emerald-600 text-white border-emerald-500'
+                      : 'bg-[#0d1210] text-slate-300 border-emerald-950'
+                  }`}
+                >
+                  Tự động (Tất cả acc)
+                </button>
+                {accounts.map((acc) => {
+                  const picked = regenAccounts.includes(acc.id);
+                  return (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      onClick={() => toggleRegenAccount(acc.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                        picked
+                          ? 'bg-emerald-600 text-white border-emerald-500'
+                          : 'bg-[#0d1210] text-slate-300 border-emerald-950'
+                      }`}
+                    >
+                      {acc.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Input Files Control */}
+            <div className="bg-[#0d1210] border border-emerald-950 rounded-xl p-3 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-emerald-300">File ảnh/video đầu vào</span>
+                <button
+                  type="button"
+                  onClick={handlePickRegenFiles}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-950 hover:bg-emerald-800 text-emerald-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" /> Thêm Ảnh/Video Mới Từ Máy
+                </button>
+              </div>
+
+              {regenOrigInputs.length > 0 && (
+                <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={regenKeepInputs}
+                    onChange={(e) => setRegenKeepInputs(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                  Giữ lại {regenOrigInputs.length} file đầu vào cũ (
+                  <span className="text-slate-400 truncate">
+                    {regenOrigInputs.map((f) => f.filename).join(', ')}
+                  </span>
+                  )
+                </label>
+              )}
+
+              {regenExtraFiles.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {regenExtraFiles.map((fp) => (
+                    <span
+                      key={fp}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-950/70 border border-emerald-800 text-[11px] text-emerald-200"
+                    >
+                      {fp.split(/[\\/]/).pop()}
+                      <button
+                        type="button"
+                        onClick={() => setRegenExtraFiles((prev) => prev.filter((x) => x !== fp))}
+                        className="hover:text-rose-300 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRegenCmd(null)}
+                disabled={regenSubmitting}
+                className="px-4 py-2 rounded-xl bg-[#16211c] hover:bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleSubmitRegenerate}
+                disabled={regenSubmitting}
+                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              >
+                {regenSubmitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
+                {regenSubmitting ? 'Đang gửi...' : 'Gửi Tạo Lại Ngay'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
