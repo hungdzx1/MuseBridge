@@ -7,9 +7,13 @@ mod prompts;
 use accounts::{CreateAccountPayload, MuseAccount};
 use bridge_client::{BatchInputItem, BatchSubmitSummary};
 use config::DesktopSettings;
-use muse_shared::{BridgeControlState, CommandRecord, HealthResponse};
+use muse_shared::{
+    ApproveVideoRequest, BatchApproveVideoItem, BridgeControlState, CommandRecord, HealthResponse,
+    RegenerateImagesRequest, RuntimeBridgeSettings, UpdateRuntimeBridgeSettings,
+};
 use onboarding::WakeAccountResult;
 use prompts::{CreatePromptPayload, SavedPrompt};
+use serde_json::Value;
 use tauri::{AppHandle, Manager, WindowEvent};
 
 #[tauri::command]
@@ -46,6 +50,108 @@ async fn submit_batch(
     items: Vec<BatchInputItem>,
 ) -> Result<BatchSubmitSummary, String> {
     bridge_client::submit_batch(app, items).await
+}
+
+#[tauri::command]
+async fn regenerate_task_images(
+    app: AppHandle,
+    command_id: String,
+    image_prompt: Option<String>,
+    image_count: Option<u32>,
+    aspect_ratio: Option<String>,
+) -> Result<CommandRecord, String> {
+    bridge_client::regenerate_task_images(
+        &app,
+        &command_id,
+        RegenerateImagesRequest {
+            image_prompt,
+            image_count,
+            aspect_ratio,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+async fn approve_task_video(
+    app: AppHandle,
+    command_id: String,
+    selected_file_ids: Vec<String>,
+    video_prompt: Option<String>,
+    video_duration: Option<u32>,
+    aspect_ratio: Option<String>,
+) -> Result<CommandRecord, String> {
+    bridge_client::approve_task_video(
+        &app,
+        &command_id,
+        ApproveVideoRequest {
+            selected_file_ids,
+            video_prompt,
+            video_duration,
+            aspect_ratio,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+async fn batch_approve_task_videos(
+    app: AppHandle,
+    items: Vec<BatchApproveVideoItem>,
+) -> Result<Value, String> {
+    bridge_client::batch_approve_task_videos(&app, items).await
+}
+
+#[tauri::command]
+async fn retry_task(app: AppHandle, command_id: String) -> Result<CommandRecord, String> {
+    bridge_client::retry_task(&app, &command_id).await
+}
+
+#[tauri::command]
+async fn delete_task(app: AppHandle, command_id: String) -> Result<Value, String> {
+    bridge_client::delete_task(&app, &command_id).await
+}
+
+#[tauri::command]
+async fn delete_task_file(
+    app: AppHandle,
+    command_id: String,
+    file_id: String,
+) -> Result<CommandRecord, String> {
+    bridge_client::delete_task_file(&app, &command_id, &file_id).await
+}
+
+#[tauri::command]
+async fn clear_task_history(app: AppHandle, statuses: Vec<String>) -> Result<Value, String> {
+    bridge_client::clear_task_history(&app, statuses).await
+}
+
+#[tauri::command]
+async fn get_runtime_settings(app: AppHandle) -> Result<RuntimeBridgeSettings, String> {
+    bridge_client::get_runtime_settings(&app).await
+}
+
+#[tauri::command]
+async fn update_runtime_settings(
+    app: AppHandle,
+    payload: UpdateRuntimeBridgeSettings,
+) -> Result<RuntimeBridgeSettings, String> {
+    bridge_client::update_runtime_settings(&app, payload).await
+}
+
+#[tauri::command]
+async fn muse2api_request(
+    app: AppHandle,
+    method: String,
+    path: String,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    bridge_client::muse2api_request(&app, &method, &path, body).await
+}
+
+#[tauri::command]
+async fn download_muse2api_extension(app: AppHandle) -> Result<String, String> {
+    bridge_client::download_muse2api_extension(&app).await
 }
 
 #[tauri::command]
@@ -171,7 +277,6 @@ pub fn run() {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { .. } = event {
                     let app = window.app_handle().clone();
-                    // Best-effort synchronous wait (max 1.5s) to pause Bridge Server immediately on app close
                     let _ = tauri::async_runtime::block_on(async move {
                         let _ = tokio::time::timeout(
                             std::time::Duration::from_millis(1500),
@@ -189,6 +294,17 @@ pub fn run() {
             preview_bootstrap,
             list_commands,
             submit_batch,
+            regenerate_task_images,
+            approve_task_video,
+            batch_approve_task_videos,
+            retry_task,
+            delete_task,
+            delete_task_file,
+            clear_task_history,
+            get_runtime_settings,
+            update_runtime_settings,
+            muse2api_request,
+            download_muse2api_extension,
             download_output,
             list_accounts,
             add_account,

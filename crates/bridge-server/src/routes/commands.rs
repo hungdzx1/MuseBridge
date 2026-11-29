@@ -1,4 +1,7 @@
-use crate::db::{attach_signed_files, ClaimError, StoredFileRow, SubmitResultError};
+use crate::db::{
+    attach_signed_files, ClaimError, NewCommandParams, StageActionError, StoredFileRow,
+    SubmitResultError,
+};
 use crate::AppState;
 use axum::{
     extract::{Path, Query, State},
@@ -7,8 +10,10 @@ use axum::{
     Json,
 };
 use muse_shared::{
-    CommandStatus, CommandsListResponse, CreateCommandRequest, ErrorResponse, SubmitResultRequest,
-    UploadUrlRequest, UploadUrlResponse,
+    ApproveVideoRequest, BatchApproveVideoRequest, ClearHistoryRequest, CommandStatus,
+    CommandsListResponse, CreateCommandRequest, ErrorResponse, ExecutionMode, FileDirection,
+    FileStage, RegenerateImagesRequest, SubmitResultRequest, TaskKind, UploadUrlRequest,
+    UploadUrlResponse,
 };
 use serde::Deserialize;
 use std::sync::Arc;
@@ -28,6 +33,18 @@ pub struct ClaimQuery {
 
 fn err_json(status: StatusCode, msg: impl Into<String>) -> axum::response::Response {
     (status, Json(ErrorResponse { error: msg.into() })).into_response()
+}
+
+fn map_stage_err(e: StageActionError) -> axum::response::Response {
+    match e {
+        StageActionError::Busy => err_json(
+            StatusCode::CONFLICT,
+            "Task đang chạy xử lý, vui lòng đợi hoàn tất trước khi thao tác.",
+        ),
+        StageActionError::InvalidInput(m) => err_json(StatusCode::BAD_REQUEST, m),
+        StageActionError::InvalidFileOwner(m) => err_json(StatusCode::BAD_REQUEST, m),
+        StageActionError::Internal(m) => err_json(StatusCode::INTERNAL_SERVER_ERROR, m),
+    }
 }
 
 pub async fn create_command(
@@ -52,6 +69,30 @@ pub async fn create_command(
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
+    let runtime = state.runtime_secrets();
+    let execution_mode = payload.execution_mode.unwrap_or(runtime.execution_mode);
+    let task_kind = match execution_mode {
+        ExecutionMode::AgentPoll => TaskKind::LegacyPoll,
+        ExecutionMode::Muse2Api => payload.task_kind.unwrap_or(TaskKind::ImageToVideo),
+    };
+
+    let image_prompt = payload
+        .image_prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(Some(text));
+    let video_prompt = payload
+        .video_prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let aspect_ratio = payload
+        .aspect_ratio
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
     let id = Uuid::new_v4().simple().to_string()[..12].to_string();
     let allowed: Vec<String> = payload
         .allowed_accounts
@@ -60,8 +101,50 @@ pub async fn create_command(
         .filter(|s| !s.is_empty())
         .collect();
 
-    match state.db.create_command(&id, text, source, batch_id, &allowed) {
+    match state.db.create_command(NewCommandParams {
+        id: &id,
+        text,
+        source,
+        batch_id,
+        allowed_accounts: &allowed,
+        execution_mode,
+        task_kind,
+        image_prompt,
+        video_prompt,
+        image_count: payload.image_count.unwrap_or(1),
+        aspect_ratio,
+        video_duration: payload.video_duration,
+        defer_start: payload.defer_start,
+    }) {
         Ok(cmd) => (StatusCode::CREATED, Json(cmd)).into_response(),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+pub async fn start_command(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    match state.db.start_draft_command(&id) {
+        Ok(Some((cmd, files))) => {
+            let signed = attach_signed_files(cmd, files, |f| state.storage.create_download_url(f));
+            (StatusCode::OK, Json(signed)).into_response()
+        }
+        Ok(None) => err_json(StatusCode::NOT_FOUND, "command not found"),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+pub async fn get_command(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    match state.db.get_command(&id) {
+        Ok(Some((cmd, files))) => {
+            let signed = attach_signed_files(cmd, files, |f| state.storage.create_download_url(f));
+            (StatusCode::OK, Json(signed)).into_response()
+        }
+        Ok(None) => err_json(StatusCode::NOT_FOUND, "command not found"),
         Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
@@ -77,7 +160,7 @@ pub async fn list_commands(
             None => {
                 return err_json(
                     StatusCode::BAD_REQUEST,
-                    "invalid status filter (expected pending|processing|done|failed)",
+                    "invalid status filter",
                 );
             }
         },
@@ -96,8 +179,6 @@ pub async fn list_commands(
         updated_at: String::new(),
     });
 
-    // When Muse polls status=pending while Bridge is paused or stop_poll is set,
-    // return empty commands immediately with bridge_active/stop_poll flags.
     if status_filter == Some(CommandStatus::Pending) && (!bridge_state.active || bridge_state.stop_poll) {
         return (
             StatusCode::OK,
@@ -190,6 +271,11 @@ pub async fn create_upload_url(
         .storage
         .create_upload_url(&file_id, &key, &content_type);
 
+    let stage = payload.stage.unwrap_or(match payload.direction {
+        FileDirection::Input => FileStage::Input,
+        FileDirection::Output => FileStage::Output,
+    });
+
     let row = StoredFileRow {
         file_id: file_id.clone(),
         command_id: id,
@@ -197,6 +283,8 @@ pub async fn create_upload_url(
         size: payload.size,
         content_type: content_type.clone(),
         direction: payload.direction,
+        stage,
+        round: 0,
         storage_key: key.clone(),
         external_url: None,
     };
@@ -239,6 +327,162 @@ pub async fn submit_result(
             err_json(StatusCode::CONFLICT, "command is already finalized")
         }
         Err(SubmitResultError::Internal(e)) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+pub async fn regenerate_images(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(payload): Json<RegenerateImagesRequest>,
+) -> impl IntoResponse {
+    match state.db.regenerate_images(&id, &payload) {
+        Ok(Some((cmd, files))) => {
+            let signed = attach_signed_files(cmd, files, |f| state.storage.create_download_url(f));
+            (StatusCode::OK, Json(signed)).into_response()
+        }
+        Ok(None) => err_json(StatusCode::NOT_FOUND, "command not found"),
+        Err(e) => map_stage_err(e),
+    }
+}
+
+pub async fn approve_video(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(payload): Json<ApproveVideoRequest>,
+) -> impl IntoResponse {
+    match state.db.approve_video(&id, &payload) {
+        Ok(Some((cmd, files))) => {
+            let signed = attach_signed_files(cmd, files, |f| state.storage.create_download_url(f));
+            (StatusCode::OK, Json(signed)).into_response()
+        }
+        Ok(None) => err_json(StatusCode::NOT_FOUND, "command not found"),
+        Err(e) => map_stage_err(e),
+    }
+}
+
+pub async fn batch_approve_video(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<BatchApproveVideoRequest>,
+) -> impl IntoResponse {
+    let mut approved = Vec::new();
+    let mut errors = Vec::new();
+
+    for item in payload.items {
+        let req = ApproveVideoRequest {
+            selected_file_ids: item.selected_file_ids,
+            video_prompt: item.video_prompt,
+            video_duration: item.video_duration,
+            aspect_ratio: item.aspect_ratio,
+        };
+        match state.db.approve_video(&item.command_id, &req) {
+            Ok(Some((cmd, files))) => {
+                let signed =
+                    attach_signed_files(cmd, files, |f| state.storage.create_download_url(f));
+                approved.push(signed);
+            }
+            Ok(None) => errors.push(serde_json::json!({
+                "command_id": item.command_id,
+                "error": "command not found"
+            })),
+            Err(StageActionError::Busy) => errors.push(serde_json::json!({
+                "command_id": item.command_id,
+                "error": "task is busy"
+            })),
+            Err(StageActionError::InvalidInput(m))
+            | Err(StageActionError::InvalidFileOwner(m))
+            | Err(StageActionError::Internal(m)) => errors.push(serde_json::json!({
+                "command_id": item.command_id,
+                "error": m
+            })),
+        }
+    }
+
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "approved": approved,
+            "errors": errors,
+            "approved_count": approved.len(),
+            "error_count": errors.len(),
+        })),
+    )
+        .into_response()
+}
+
+pub async fn retry_command(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    match state.db.retry_failed_command(&id) {
+        Ok(Some((cmd, files))) => {
+            let signed = attach_signed_files(cmd, files, |f| state.storage.create_download_url(f));
+            (StatusCode::OK, Json(signed)).into_response()
+        }
+        Ok(None) => err_json(StatusCode::NOT_FOUND, "command not found"),
+        Err(e) => map_stage_err(e),
+    }
+}
+
+pub async fn delete_command(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    match state.db.delete_command(&id) {
+        Ok(Some(files)) => {
+            for f in &files {
+                state.storage.delete_best_effort(f);
+            }
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({ "deleted": true, "id": id, "files_removed": files.len() })),
+            )
+                .into_response()
+        }
+        Ok(None) => err_json(StatusCode::NOT_FOUND, "command not found"),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+pub async fn delete_command_file(
+    State(state): State<Arc<AppState>>,
+    Path((id, file_id)): Path<(String, String)>,
+) -> impl IntoResponse {
+    match state.db.delete_command_file(&id, &file_id) {
+        Ok(Some(row)) => {
+            state.storage.delete_best_effort(&row);
+            match state.db.get_command(&id) {
+                Ok(Some((cmd, files))) => {
+                    let signed =
+                        attach_signed_files(cmd, files, |f| state.storage.create_download_url(f));
+                    (StatusCode::OK, Json(signed)).into_response()
+                }
+                _ => (StatusCode::OK, Json(serde_json::json!({ "deleted": true }))).into_response(),
+            }
+        }
+        Ok(None) => err_json(StatusCode::NOT_FOUND, "file not found"),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+pub async fn clear_history(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<ClearHistoryRequest>,
+) -> impl IntoResponse {
+    match state.db.clear_history(&payload.statuses) {
+        Ok((deleted_count, files)) => {
+            for f in &files {
+                state.storage.delete_best_effort(f);
+            }
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "deleted_count": deleted_count,
+                    "files_removed": files.len()
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
 

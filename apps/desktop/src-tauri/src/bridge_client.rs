@@ -1,9 +1,12 @@
 use crate::config::load_settings;
 use muse_shared::{
-    BridgeControlState, CommandRecord, CommandsListResponse, CreateCommandRequest, FileDirection,
-    HealthResponse, UploadUrlRequest, UploadUrlResponse,
+    ApproveVideoRequest, BatchApproveVideoItem, BatchApproveVideoRequest, BridgeControlState,
+    ClearHistoryRequest, CommandRecord, CommandsListResponse, CreateCommandRequest, ExecutionMode,
+    FileDirection, FileStage, HealthResponse, RegenerateImagesRequest, RuntimeBridgeSettings,
+    TaskKind, UpdateRuntimeBridgeSettings, UploadUrlRequest, UploadUrlResponse,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::path::Path;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
@@ -29,6 +32,20 @@ pub struct BatchInputItem {
     pub reuse_files: Vec<ReuseInputFile>,
     #[serde(default)]
     pub allowed_accounts: Vec<String>,
+    #[serde(default)]
+    pub execution_mode: Option<ExecutionMode>,
+    #[serde(default)]
+    pub task_kind: Option<TaskKind>,
+    #[serde(default)]
+    pub image_prompt: Option<String>,
+    #[serde(default)]
+    pub video_prompt: Option<String>,
+    #[serde(default)]
+    pub image_count: Option<u32>,
+    #[serde(default)]
+    pub aspect_ratio: Option<String>,
+    #[serde(default)]
+    pub video_duration: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,6 +69,17 @@ fn http_client() -> reqwest::Client {
         .timeout(std::time::Duration::from_secs(300))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
+}
+
+fn require_bridge_cfg(app: &AppHandle) -> Result<(String, String), String> {
+    let cfg = load_settings(app)?;
+    if cfg.bridge_url.trim().is_empty() || cfg.bridge_token.trim().is_empty() {
+        return Err("Chưa cấu hình Bridge URL hoặc BRIDGE_TOKEN trong Cài đặt.".to_string());
+    }
+    Ok((
+        cfg.bridge_url.trim().trim_end_matches('/').to_string(),
+        cfg.bridge_token.trim().to_string(),
+    ))
 }
 
 pub async fn check_bridge_health(bridge_url: &str) -> Result<HealthResponse, String> {
@@ -86,18 +114,15 @@ pub async fn list_bridge_commands(
     app: &AppHandle,
     status: Option<String>,
 ) -> Result<Vec<CommandRecord>, String> {
-    let cfg = load_settings(app)?;
-    if cfg.bridge_url.is_empty() || cfg.bridge_token.is_empty() {
-        return Err("Chưa cấu hình Bridge URL hoặc BRIDGE_TOKEN trong Cài đặt.".to_string());
-    }
-    let mut url = format!("{}/commands", cfg.bridge_url.trim_end_matches('/'));
+    let (base, token) = require_bridge_cfg(app)?;
+    let mut url = format!("{base}/commands");
     if let Some(st) = status.as_deref().filter(|s| !s.is_empty() && *s != "all") {
         url.push_str(&format!("?status={st}"));
     }
 
     let resp = http_client()
         .get(&url)
-        .bearer_auth(&cfg.bridge_token)
+        .bearer_auth(&token)
         .send()
         .await
         .map_err(|e| format!("Lỗi gọi GET /commands: {e}"))?;
@@ -119,20 +144,17 @@ pub async fn submit_batch(
     app: AppHandle,
     items: Vec<BatchInputItem>,
 ) -> Result<BatchSubmitSummary, String> {
-    let cfg = load_settings(&app)?;
-    if cfg.bridge_url.is_empty() || cfg.bridge_token.is_empty() {
-        return Err("Chưa cấu hình Bridge URL hoặc BRIDGE_TOKEN trong Cài đặt.".to_string());
-    }
+    let (base_s, token_s) = require_bridge_cfg(&app)?;
     if items.is_empty() {
         return Err("Danh sách đầu vào đang trống.".to_string());
     }
 
     let batch_id = format!("batch_{}", &Uuid::new_v4().simple().to_string()[..8]);
     let total = items.len();
-    let sem = Arc::new(Semaphore::new(3)); // upload max 3 items concurrently
+    let sem = Arc::new(Semaphore::new(3));
     let client = Arc::new(http_client());
-    let base_url = Arc::new(cfg.bridge_url.trim_end_matches('/').to_string());
-    let token = Arc::new(cfg.bridge_token);
+    let base_url = Arc::new(base_s);
+    let token = Arc::new(token_s);
 
     let mut handles = Vec::with_capacity(total);
     for item in items {
@@ -151,7 +173,7 @@ pub async fn submit_batch(
                     client_id: item.client_id.clone(),
                     status: "uploading".to_string(),
                     command_id: None,
-                    message: "Đang tạo lệnh & tải file đầu vào...".to_string(),
+                    message: "Đang tạo Task & tải file đầu vào...".to_string(),
                 },
             );
 
@@ -163,7 +185,7 @@ pub async fn submit_batch(
                             client_id: item.client_id.clone(),
                             status: "queued".to_string(),
                             command_id: Some(cmd_id),
-                            message: "Đã gửi lên Bridge (pending)".to_string(),
+                            message: "Đã gửi lên Bridge & kích hoạt xử lý!".to_string(),
                         },
                     );
                     Some(true)
@@ -213,12 +235,28 @@ async fn submit_single_item(
         return Err("Prompt trống".to_string());
     }
 
-    // 1. POST /commands
+    let mut all_paths: Vec<String> = item.file_paths.clone();
+    if let Some(ref single) = item.file_path {
+        if !single.trim().is_empty() && !all_paths.iter().any(|p| p == single) {
+            all_paths.push(single.clone());
+        }
+    }
+    let has_uploads = !all_paths.is_empty() || !item.reuse_files.is_empty();
+
+    // 1. POST /commands (defer_start = true when uploading input files so Worker waits until upload completes)
     let create_req = CreateCommandRequest {
         text: prompt.to_string(),
         source: Some("muse-bridge-desktop".to_string()),
         batch_id: Some(batch_id.to_string()),
         allowed_accounts: item.allowed_accounts.clone(),
+        execution_mode: item.execution_mode,
+        task_kind: item.task_kind,
+        image_prompt: item.image_prompt.clone(),
+        video_prompt: item.video_prompt.clone(),
+        image_count: item.image_count,
+        aspect_ratio: item.aspect_ratio.clone(),
+        video_duration: item.video_duration,
+        defer_start: has_uploads,
     };
 
     let create_resp = client
@@ -240,14 +278,7 @@ async fn submit_single_item(
         .await
         .map_err(|e| format!("Parse lệnh thất bại: {e}"))?;
 
-    // 2. Upload all attached input files (supports 0..N images/videos per single command)
-    let mut all_paths: Vec<String> = item.file_paths.clone();
-    if let Some(ref single) = item.file_path {
-        if !single.trim().is_empty() && !all_paths.iter().any(|p| p == single) {
-            all_paths.push(single.clone());
-        }
-    }
-
+    // 2. Upload all attached input files
     for file_path in all_paths {
         let p = Path::new(&file_path);
         if !p.exists() || !p.is_file() {
@@ -268,6 +299,7 @@ async fn submit_single_item(
             content_type: content_type.clone(),
             size: bytes.len() as u64,
             direction: FileDirection::Input,
+            stage: Some(FileStage::Input),
         };
 
         let up_resp = client
@@ -312,7 +344,7 @@ async fn submit_single_item(
         }
     }
 
-    // 3. Re-attach remote input files when regenerating an existing command
+    // 3. Re-attach remote input files when cloning/regenerating
     for rf in &item.reuse_files {
         if rf.download_url.trim().is_empty() {
             continue;
@@ -341,6 +373,7 @@ async fn submit_single_item(
             content_type: content_type.clone(),
             size: bytes.len() as u64,
             direction: FileDirection::Input,
+            stage: Some(FileStage::Input),
         };
         let up_resp = client
             .post(format!("{base_url}/commands/{}/upload-url", created.id))
@@ -379,7 +412,255 @@ async fn submit_single_item(
         }
     }
 
+    // 4. Signal Bridge Server that all input uploads are finished -> move draft to queued!
+    if has_uploads {
+        let start_resp = client
+            .post(format!("{base_url}/commands/{}/start", created.id))
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(|e| format!("POST /commands/{}/start lỗi: {e}", created.id))?;
+        if !start_resp.status().is_success() {
+            let code = start_resp.status();
+            let body = start_resp.text().await.unwrap_or_default();
+            return Err(format!("Kích hoạt task thất bại ({code}): {body}"));
+        }
+    }
+
     Ok(created.id)
+}
+
+pub async fn regenerate_task_images(
+    app: &AppHandle,
+    command_id: &str,
+    req: RegenerateImagesRequest,
+) -> Result<CommandRecord, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let resp = http_client()
+        .post(format!("{base}/commands/{command_id}/regenerate-images"))
+        .bearer_auth(&token)
+        .json(&req)
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi gọi tạo lại ảnh: {e}"))?;
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Tạo lại ảnh lỗi ({code}): {body}"));
+    }
+    resp.json::<CommandRecord>().await.map_err(|e| e.to_string())
+}
+
+pub async fn approve_task_video(
+    app: &AppHandle,
+    command_id: &str,
+    req: ApproveVideoRequest,
+) -> Result<CommandRecord, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let resp = http_client()
+        .post(format!("{base}/commands/{command_id}/approve-video"))
+        .bearer_auth(&token)
+        .json(&req)
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi duyệt tạo video: {e}"))?;
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Duyệt tạo video lỗi ({code}): {body}"));
+    }
+    resp.json::<CommandRecord>().await.map_err(|e| e.to_string())
+}
+
+pub async fn batch_approve_task_videos(
+    app: &AppHandle,
+    items: Vec<BatchApproveVideoItem>,
+) -> Result<Value, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let resp = http_client()
+        .post(format!("{base}/commands/batch-approve-video"))
+        .bearer_auth(&token)
+        .json(&BatchApproveVideoRequest { items })
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi duyệt hàng loạt video: {e}"))?;
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Duyệt hàng loạt lỗi ({code}): {body}"));
+    }
+    resp.json::<Value>().await.map_err(|e| e.to_string())
+}
+
+pub async fn retry_task(app: &AppHandle, command_id: &str) -> Result<CommandRecord, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let resp = http_client()
+        .post(format!("{base}/commands/{command_id}/retry"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi thử lại task: {e}"))?;
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Thử lại task lỗi ({code}): {body}"));
+    }
+    resp.json::<CommandRecord>().await.map_err(|e| e.to_string())
+}
+
+pub async fn delete_task(app: &AppHandle, command_id: &str) -> Result<Value, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let resp = http_client()
+        .delete(format!("{base}/commands/{command_id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi xóa task: {e}"))?;
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Xóa task lỗi ({code}): {body}"));
+    }
+    resp.json::<Value>().await.map_err(|e| e.to_string())
+}
+
+pub async fn delete_task_file(
+    app: &AppHandle,
+    command_id: &str,
+    file_id: &str,
+) -> Result<CommandRecord, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let resp = http_client()
+        .delete(format!("{base}/commands/{command_id}/files/{file_id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi xóa ảnh/file: {e}"))?;
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Xóa file lỗi ({code}): {body}"));
+    }
+    resp.json::<CommandRecord>().await.map_err(|e| e.to_string())
+}
+
+pub async fn clear_task_history(app: &AppHandle, statuses: Vec<String>) -> Result<Value, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let resp = http_client()
+        .post(format!("{base}/commands/clear-history"))
+        .bearer_auth(&token)
+        .json(&ClearHistoryRequest { statuses })
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi dọn lịch sử: {e}"))?;
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Dọn lịch sử lỗi ({code}): {body}"));
+    }
+    resp.json::<Value>().await.map_err(|e| e.to_string())
+}
+
+pub async fn get_runtime_settings(app: &AppHandle) -> Result<RuntimeBridgeSettings, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let resp = http_client()
+        .get(format!("{base}/bridge/runtime-settings"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi đọc cấu hình runtime: {e}"))?;
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Runtime settings lỗi ({code}): {body}"));
+    }
+    resp.json::<RuntimeBridgeSettings>()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn update_runtime_settings(
+    app: &AppHandle,
+    patch: UpdateRuntimeBridgeSettings,
+) -> Result<RuntimeBridgeSettings, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let resp = http_client()
+        .put(format!("{base}/bridge/runtime-settings"))
+        .bearer_auth(&token)
+        .json(&patch)
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi cập nhật cấu hình runtime: {e}"))?;
+    if !resp.status().is_success() {
+        let code = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Cập nhật runtime lỗi ({code}): {body}"));
+    }
+    resp.json::<RuntimeBridgeSettings>()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn muse2api_request(
+    app: &AppHandle,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let clean_path = path.trim_start_matches('/');
+    let url = format!("{base}/muse2api/{clean_path}");
+    let m = reqwest::Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
+        .map_err(|_| format!("HTTP method không hợp lệ: {method}"))?;
+
+    let mut req = http_client().request(m, &url).bearer_auth(&token);
+    if let Some(b) = body {
+        req = req.json(&b);
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi gọi /muse2api/{clean_path}: {e}"))?;
+
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    let parsed = serde_json::from_str::<Value>(&text).unwrap_or_else(|_| serde_json::json!({ "raw": text }));
+    if !status.is_success() {
+        let msg = parsed
+            .get("detail")
+            .or_else(|| parsed.get("error"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| text.clone());
+        return Err(format!("({status}) {msg}"));
+    }
+    Ok(parsed)
+}
+
+pub async fn download_muse2api_extension(app: &AppHandle) -> Result<String, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let cfg = load_settings(app)?;
+    let out_dir = Path::new(&cfg.output_dir);
+    tokio::fs::create_dir_all(out_dir)
+        .await
+        .map_err(|e| format!("Không tạo được thư mục output: {e}"))?;
+
+    let resp = http_client()
+        .get(format!("{base}/muse2api/extension.zip"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .map_err(|e| format!("Không tải được extension: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("Tải extension lỗi HTTP {}", resp.status()));
+    }
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    let dest = out_dir.join("muse2api-chrome-extension.zip");
+    tokio::fs::write(&dest, &bytes)
+        .await
+        .map_err(|e| format!("Ghi file extension thất bại: {e}"))?;
+    Ok(dest.to_string_lossy().to_string())
 }
 
 pub async fn download_file_to_output(
@@ -417,11 +698,7 @@ pub async fn download_file_to_output(
 }
 
 pub async fn send_bridge_control(app: &AppHandle, action: &str) -> Result<BridgeControlState, String> {
-    let cfg = load_settings(app)?;
-    if cfg.bridge_url.is_empty() || cfg.bridge_token.is_empty() {
-        return Err("Chưa cấu hình Bridge URL hoặc BRIDGE_TOKEN.".to_string());
-    }
-    let base = cfg.bridge_url.trim_end_matches('/');
+    let (base, token) = require_bridge_cfg(app)?;
     let url = format!("{base}/bridge/{action}");
     let client = http_client();
     let req = if action == "status" {
@@ -430,7 +707,7 @@ pub async fn send_bridge_control(app: &AppHandle, action: &str) -> Result<Bridge
         client.post(&url)
     };
     let resp = req
-        .bearer_auth(&cfg.bridge_token)
+        .bearer_auth(&token)
         .send()
         .await
         .map_err(|e| format!("Lỗi gọi /bridge/{action}: {e}"))?;
@@ -452,16 +729,42 @@ fn guess_mime(filename: &str) -> &'static str {
         "video/quicktime"
     } else if lower.ends_with(".webm") {
         "video/webm"
+    } else if lower.ends_with(".3gp") {
+        "video/3gpp"
     } else if lower.ends_with(".png") {
         "image/png"
     } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
         "image/jpeg"
     } else if lower.ends_with(".webp") {
         "image/webp"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else if lower.ends_with(".heic") {
+        "image/heic"
+    } else if lower.ends_with(".heif") {
+        "image/heif"
+    } else if lower.ends_with(".avif") {
+        "image/avif"
     } else if lower.ends_with(".mp3") {
         "audio/mpeg"
     } else if lower.ends_with(".wav") {
         "audio/wav"
+    } else if lower.ends_with(".m4a") {
+        "audio/mp4"
+    } else if lower.ends_with(".ogg") {
+        "audio/ogg"
+    } else if lower.ends_with(".flac") {
+        "audio/flac"
+    } else if lower.ends_with(".aac") {
+        "audio/aac"
+    } else if lower.ends_with(".opus") {
+        "audio/opus"
+    } else if lower.ends_with(".pdf") {
+        "application/pdf"
+    } else if lower.ends_with(".doc") {
+        "application/msword"
+    } else if lower.ends_with(".docx") {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     } else {
         "application/octet-stream"
     }

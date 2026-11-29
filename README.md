@@ -1,52 +1,43 @@
-# Muse Bridge Studio (Rust + Tauri v2)
+# Muse Bridge Studio (Rust + Tauri v2 + `muse2api`)
 
-Hệ thống mới xây dựng hoàn toàn bằng **Rust (Cargo Workspace)** theo kiến trúc **Bridge Server + Desktop Tool (Tauri v2)**, đáp ứng đầy đủ đặc tả `BE-REQUIREMENTS v1.1` và `muse-bootstrap.md`.
+Hệ thống quản lý tạo ảnh & video Muse hàng loạt xây dựng bằng **Rust (Axum + SQLite WAL)** + **Desktop Tool (Tauri v2 + React)**, tích hợp sẵn **`czg86389-hub/muse2api` (v1.6.14)** trong `services/muse2api/`.
 
-## Kiến trúc
+## Điểm nổi bật
 
-- `crates/shared`: Struct DTO dùng chung (`CommandRecord`, `CommandFile`, `UploadUrlResponse`...).
-- `crates/bridge-server`: Server Rust **Axum + SQLite (WAL)** + lớp `StorageProvider` hỗ trợ linh hoạt:
-  - `STORAGE_BACKEND=r2` (**Cloudflare R2** — SigV4 Presigned PUT 15 phút / GET 60 phút, không giữ bytes ở BE).
-  - `STORAGE_BACKEND=cloudinary` (**Cloudinary** — streaming trực tiếp lên Cloudinary API bằng chữ ký SHA1, không ghi file ra đĩa BE).
-  - `STORAGE_BACKEND=local` (chế độ test cục bộ có ký HMAC + hết hạn).
-  - Phục vụ sẵn `GET /healthz` và `GET /muse-bootstrap.md` (tự động điền `PUBLIC_BASE_URL` & chu kỳ poll).
-  - Background task tự động thu hồi lệnh kẹt ở `processing` quá `CLAIM_TIMEOUT_SECS` (mặc định 2 giờ) về lại `pending`.
-- `apps/desktop`: Ứng dụng Desktop **Tauri v2 (Rust + React + Tailwind CSS)**:
-  - **Tạo Hàng Loạt**: Chọn nhiều ảnh/video cùng lúc (1 file = 1 yêu cầu), hỗ trợ Prompt chung + sửa Prompt riêng từng file, upload song song 3 luồng.
-  - **Kết Quả Đang Chạy**: Đồng bộ tự động `GET /commands`, xem trực quan trạng thái (`pending` / `processing` / `done` / `failed`), xem trước video/ảnh ngay trên thẻ, tải về từng file hoặc tải tất cả.
-  - **Tài Khoản Muse**: Quản lý nhiều acc, mở cửa sổ Webview cô lập để đăng nhập 1 lần (TK/MK hoặc dán Cookie) → 1-click gửi câu đọc `/muse-bootstrap.md` + `BRIDGE_TOKEN` → đóng cửa sổ.
+- **1 lệnh `docker compose up -d --build` chạy trọn bộ**: Tự động dựng `muse2api` (Chromium Headless + FFmpeg) và `bridge-server` nối mạng nội bộ Docker (`http://muse2api:18610`), vẫn cho phép trỏ sang URL `muse2api` trên VPS ngoài ngay trong tab **Cài Đặt Bridge**.
+- **Luồng 2 bước: Tạo Ảnh → Duyệt chọn nhiều ảnh → Tạo Video** (gắn chặt theo từng Task):
+  - Mỗi lệnh gửi lên là **1 Task độc lập**, nhập sẵn cả **Prompt Ảnh** & **Prompt Video**, chọn tạo **1–4 ảnh/Task**, hỗ trợ đính kèm tối đa 10 file tham chiếu (Ảnh, Video, Audio, PDF/DOCX).
+  - Ảnh gốc full-res trả về đúng Task → tick chọn **1 hoặc nhiều ảnh** (theo thứ tự, ảnh #1 làm khung mở đầu) + tùy chọn kèm file gốc của Task → chỉnh sửa Prompt Video, thời lượng (`5/6/8/10s`), tỉ lệ (`9:16`, `16:9`, `1:1`, `4:3`, `3:4`) rồi bấm **Duyệt & Tạo Video** (đơn lẻ hoặc hàng loạt).
+  - Nút **Tạo lại ảnh** giữ nguyên ảnh cũ của Task để so sánh, kèm nút **Xóa từng ảnh**, **Xóa từng Task** và **Dọn lịch sử**.
+- **Quản lý Tài khoản, Proxy từng nick & Quota ngay trên Desktop App**:
+  - Nhập Cookie đơn lẻ / hàng loạt (`hatch_sess`), tải **Chrome Extension (.zip)** trực tiếp từ app.
+  - Cấu hình **HTTP / SOCKS5 Proxy riêng cho từng nick**, **Test Proxy** (xem IP đầu ra & session), xem **% Quota tuần**, **Keepalive toàn pool**.
+- **Lưu trữ Cloud giữ nguyên**: Toàn bộ ảnh & video kết quả từ `muse2api` được `bridge-server` đẩy thẳng lên **Cloudflare R2 / Cloudinary** (hoặc Local Storage).
+- **Dự phòng Agent Poll**: Chế độ `Agent Poll` (`muse-bootstrap.md`) cũ vẫn được giữ nguyên làm tùy chọn dự phòng trong tab **Cài Đặt Bridge** và **Tài Khoản & Proxy**.
 
-## Yêu cầu môi trường build trên Windows
+## Chạy nhanh bằng Docker Compose (Khuyên dùng)
 
-- **Rust** (`cargo`) + **Visual Studio 2022 C++ Build Tools** kèm thành phần **Windows 10/11 SDK** (bắt buộc để link `kernel32.lib` trên Windows MSVC và build Tauri v2).
-  - Nếu máy đã có Visual Studio 2022 nhưng báo thiếu `kernel32.lib`, mở **Visual Studio Installer** → *Modify* → tích chọn **Desktop development with C++** (có kèm **Windows 10/11 SDK**).
-- **Node.js 18+** (cho giao diện React của Tauri).
-
-## Chạy nhanh cục bộ
-
-### 1. Chạy Bridge Server
-```powershell
-copy .env.example .env
-cargo run -p muse-bridge-server
+```bash
+cp .env.example .env
+# Sửa MUSE_BRIDGE_TOKEN, MUSE2API_KEY và thông số R2/Cloudinary (nếu dùng) trong .env
+docker compose up -d --build
 ```
 
-### 2. Chạy kiểm thử 9 bước nghiệm thu (`BE-REQUIREMENTS v1.1`)
-```powershell
-cargo build -p muse-bridge-server
-powershell -ExecutionPolicy Bypass -File scripts/test-bridge.ps1
-```
+- `bridge-server` lắng nghe tại `http://127.0.0.1:8080`
+- `muse2api` chạy nội bộ tại `http://muse2api:18610` (và bind cục bộ `127.0.0.1:18610`)
 
-### 3. Chạy Desktop Tool (Tauri v2)
+## Chạy Desktop App (Tauri v2)
+
 ```powershell
 cd apps/desktop
 npm install
 npm run tauri dev
 ```
 
-## Deploy Bridge Server (Docker — Railway / Render / Fly.io / VPS)
+## Kiểm thử
 
-```bash
-docker compose up -d --build
+```powershell
+cargo test -p muse-bridge-server
+cargo check -p muse-bridge-desktop
+npm --prefix apps/desktop run build
 ```
-
-Đặt các biến môi trường từ `.env.example` (nhất là `PUBLIC_BASE_URL`, `MUSE_BRIDGE_TOKEN`, `STORAGE_BACKEND` và thông số R2 hoặc Cloudinary), gắn persistent volume vào `/data` để giữ `bridge.db` qua các lần redeploy.

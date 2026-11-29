@@ -1,3 +1,4 @@
+use muse_shared::ExecutionMode;
 use std::env;
 
 #[derive(Debug, Clone)]
@@ -30,6 +31,10 @@ pub struct AppConfig {
     pub claim_timeout_secs: i64,
     pub max_file_size_bytes: u64,
     pub storage: StorageConfig,
+    pub execution_mode: ExecutionMode,
+    pub muse2api_url: String,
+    pub muse2api_key: String,
+    pub worker_concurrency: u32,
 }
 
 impl AppConfig {
@@ -70,6 +75,25 @@ impl AppConfig {
             .ok()
             .and_then(|v| v.parse::<i64>().ok())
             .unwrap_or(7200);
+
+        let execution_mode = env::var("EXECUTION_MODE")
+            .ok()
+            .and_then(|v| ExecutionMode::from_str(&v))
+            .unwrap_or(ExecutionMode::Muse2Api);
+
+        let muse2api_url = env::var("MUSE2API_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:18610".to_string())
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
+
+        let muse2api_key = env::var("MUSE2API_KEY").unwrap_or_default();
+
+        let worker_concurrency = env::var("WORKER_CONCURRENCY")
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(2)
+            .clamp(1, 16);
 
         let backend = env::var("STORAGE_BACKEND")
             .unwrap_or_else(|_| "local".to_string())
@@ -112,6 +136,10 @@ impl AppConfig {
             claim_timeout_secs,
             max_file_size_bytes: 200 * 1024 * 1024, // 200 MB per BE-REQUIREMENTS v1.1
             storage,
+            execution_mode,
+            muse2api_url,
+            muse2api_key,
+            worker_concurrency,
         }
     }
 

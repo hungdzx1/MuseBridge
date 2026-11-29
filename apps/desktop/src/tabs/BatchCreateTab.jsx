@@ -8,6 +8,8 @@ import {
   Loader2,
   Image as ImageIcon,
   Video,
+  Music,
+  FileText,
   CheckCircle2,
   AlertCircle,
   Bookmark,
@@ -20,6 +22,7 @@ import {
   Clock,
   Sparkles,
   FilePlus2,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { api } from '../api.js';
 import ProcessingConfigPanel, {
@@ -27,18 +30,25 @@ import ProcessingConfigPanel, {
   compileConfigPromptSuffix,
 } from '../components/ProcessingConfigPanel.jsx';
 
-const MEDIA_EXT_RE = /\.(jpg|jpeg|png|webp|mp4|mov|webm|mkv)$/i;
+const MEDIA_EXT_RE = /\.(jpg|jpeg|png|webp|gif|heic|heif|avif|mp4|mov|webm|3gp|mkv|mp3|wav|m4a|ogg|flac|aac|opus|pdf|doc|docx)$/i;
 
-function isVideoFile(name = '') {
-  return /\.(mp4|mov|webm|mkv)$/i.test(name);
+function classifyFileKind(name = '') {
+  const lower = name.toLowerCase();
+  if (/\.(mp4|mov|webm|3gp|mkv)$/.test(lower)) return 'video';
+  if (/\.(mp3|wav|m4a|ogg|flac|aac|opus)$/.test(lower)) return 'audio';
+  if (/\.(pdf|doc|docx)$/.test(lower)) return 'doc';
+  return 'image';
 }
 
 function toMediaEntry(filePath) {
   const name = filePath.split(/[\\/]/).pop() || 'file';
+  const kind = classifyFileKind(name);
   return {
     path: filePath,
     name,
-    isVideo: isVideoFile(name),
+    kind,
+    isVideo: kind === 'video',
+    isImage: kind === 'image',
   };
 }
 
@@ -48,6 +58,7 @@ export default function BatchCreateTab({
   onPromptsChange,
   bridgeUrl = '',
   bridgeStopped = false,
+  executionMode = 'muse2api',
   onWakeBridge,
   onSubmitted,
   onOpenMonitor,
@@ -63,12 +74,16 @@ export default function BatchCreateTab({
     }
   });
 
-  const [globalPrompt, setGlobalPrompt] = useState(
-    'Remake video/ảnh này thành phiên bản chất lượng cao, ánh sáng đẹp tự nhiên, giữ đúng sản phẩm và bố cục.'
+  const [globalImagePrompt, setGlobalImagePrompt] = useState(
+    'Tạo ảnh sản phẩm chất lượng studio cao cấp, ánh sáng tự nhiên, bố cục sạch đẹp, giữ nguyên chi tiết sản phẩm tham chiếu.'
   );
+  const [globalVideoPrompt, setGlobalVideoPrompt] = useState(
+    'Chuyển động camera mượt mà, ánh sáng điện ảnh tự nhiên, giữ nguyên chủ thể và sản phẩm sắc nét.'
+  );
+  const [activePromptTarget, setActivePromptTarget] = useState('image'); // 'image' | 'video'
   const [showSavePrompt, setShowSavePrompt] = useState(false);
   const [promptTitle, setPromptTitle] = useState('');
-  const [selectedAccounts, setSelectedAccounts] = useState([]); // [] = Auto (all)
+  const [selectedAccounts, setSelectedAccounts] = useState([]);
   const [items, setItems] = useState([]);
   const [checkedIds, setCheckedIds] = useState(new Set());
   const [editingPromptId, setEditingPromptId] = useState('');
@@ -77,9 +92,15 @@ export default function BatchCreateTab({
 
   const queueRef = useRef(null);
   const workflowRef = useRef(workflowTab);
-  const promptRef = useRef(globalPrompt);
+  const imgPromptRef = useRef(globalImagePrompt);
+  const vidPromptRef = useRef(globalVideoPrompt);
   workflowRef.current = workflowTab;
-  promptRef.current = globalPrompt;
+  imgPromptRef.current = globalImagePrompt;
+  vidPromptRef.current = globalVideoPrompt;
+
+  const isMuse2Api = executionMode !== 'agent_poll';
+  const taskKind = isMuse2Api ? config.taskKind || 'image_to_video' : 'legacy_poll';
+  const isTwoStage = isMuse2Api && taskKind === 'image_to_video';
 
   const updateConfig = (next) => {
     setConfig(next);
@@ -90,7 +111,6 @@ export default function BatchCreateTab({
     }
   };
 
-  // Listen for upload progress from Rust
   useEffect(() => {
     let unlisten = null;
     api
@@ -112,7 +132,7 @@ export default function BatchCreateTab({
     };
   }, []);
 
-  // Native Tauri v2 Drag & Drop support
+  // Native Tauri v2 Drag & Drop support (images, videos, audios, docs)
   useEffect(() => {
     let unlisten = null;
     try {
@@ -132,8 +152,9 @@ export default function BatchCreateTab({
                 ...prev,
                 {
                   client_id: `grp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                  files: validPaths.map(toMediaEntry),
-                  prompt: promptRef.current,
+                  files: validPaths.slice(0, 10).map(toMediaEntry),
+                  imagePrompt: imgPromptRef.current,
+                  videoPrompt: vidPromptRef.current,
                   useCustomPrompt: false,
                   uploadStatus: 'idle',
                   uploadMessage: '',
@@ -143,7 +164,8 @@ export default function BatchCreateTab({
               const next = validPaths.map((fp, idx) => ({
                 client_id: `item_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
                 files: [toMediaEntry(fp)],
-                prompt: promptRef.current,
+                imagePrompt: imgPromptRef.current,
+                videoPrompt: vidPromptRef.current,
                 useCustomPrompt: false,
                 uploadStatus: 'idle',
                 uploadMessage: '',
@@ -177,6 +199,21 @@ export default function BatchCreateTab({
     );
   };
 
+  const handleAddTextTask = () => {
+    setItems((prev) => [
+      ...prev,
+      {
+        client_id: `txt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        files: [],
+        imagePrompt: globalImagePrompt,
+        videoPrompt: globalVideoPrompt,
+        useCustomPrompt: false,
+        uploadStatus: 'idle',
+        uploadMessage: '',
+      },
+    ]);
+  };
+
   const handlePickFiles = async (groupIntoOne = false) => {
     try {
       const selected = await api.pickMediaFiles();
@@ -185,12 +222,16 @@ export default function BatchCreateTab({
       if (!list.length) return;
 
       if (groupIntoOne || workflowTab === 'group') {
+        if (list.length > 10) {
+          onToast?.('Mỗi Task tối đa 10 file tham chiếu (đã giữ 10 file đầu).', 'warn');
+        }
         setItems((prev) => [
           ...prev,
           {
             client_id: `grp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            files: list.map(toMediaEntry),
-            prompt: globalPrompt,
+            files: list.slice(0, 10).map(toMediaEntry),
+            imagePrompt: globalImagePrompt,
+            videoPrompt: globalVideoPrompt,
             useCustomPrompt: false,
             uploadStatus: 'idle',
             uploadMessage: '',
@@ -200,7 +241,8 @@ export default function BatchCreateTab({
         const next = list.map((filePath, idx) => ({
           client_id: `item_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
           files: [toMediaEntry(filePath)],
-          prompt: globalPrompt,
+          imagePrompt: globalImagePrompt,
+          videoPrompt: globalVideoPrompt,
           useCustomPrompt: false,
           uploadStatus: 'idle',
           uploadMessage: '',
@@ -221,7 +263,11 @@ export default function BatchCreateTab({
         prev.map((it) => {
           if (it.client_id !== clientId) return it;
           const existing = new Set(it.files.map((f) => f.path));
-          return { ...it, files: [...it.files, ...list.filter((f) => !existing.has(f.path))] };
+          const merged = [...it.files, ...list.filter((f) => !existing.has(f.path))];
+          if (merged.length > 10) {
+            onToast?.('Mỗi Task tối đa 10 file tham chiếu.', 'warn');
+          }
+          return { ...it, files: merged.slice(0, 10) };
         })
       );
     } catch (err) {
@@ -240,14 +286,16 @@ export default function BatchCreateTab({
   };
 
   const handleSaveCurrentPrompt = async () => {
-    if (!globalPrompt.trim()) {
+    const content =
+      activePromptTarget === 'video' ? globalVideoPrompt.trim() : globalImagePrompt.trim();
+    if (!content) {
       onToast?.('Prompt đang trống, không thể lưu.', 'warn');
       return;
     }
     try {
       const updated = await api.addPrompt({
         title: promptTitle.trim(),
-        content: globalPrompt.trim(),
+        content,
       });
       onPromptsChange?.(updated);
       setPromptTitle('');
@@ -284,20 +332,28 @@ export default function BatchCreateTab({
 
   const handleSubmitBatch = async () => {
     if (!items.length) {
-      onToast?.('Hãy chọn ít nhất 1 ảnh hoặc video trước khi xử lý.', 'warn');
+      onToast?.('Hãy thêm ít nhất 1 Task (kéo thả file hoặc bấm "+ Task chỉ text").', 'warn');
       return;
     }
+
     const suffix = compileConfigPromptSuffix(config);
     const resolvedItems = items.map((it) => {
-      const basePrompt = (it.useCustomPrompt ? it.prompt : globalPrompt).trim();
+      const imgP = (it.useCustomPrompt ? it.imagePrompt : globalImagePrompt).trim();
+      const vidP = (it.useCustomPrompt ? it.videoPrompt : globalVideoPrompt).trim();
+      const primary =
+        taskKind === 'video_only'
+          ? vidP || imgP
+          : imgP || vidP;
       return {
         ...it,
-        finalPrompt: basePrompt ? `${basePrompt}${suffix}` : '',
+        finalText: primary ? `${primary}${suffix}` : '',
+        finalImagePrompt: imgP ? `${imgP}${suffix}` : null,
+        finalVideoPrompt: vidP ? `${vidP}${suffix}` : null,
       };
     });
 
-    if (resolvedItems.some((r) => !r.finalPrompt)) {
-      onToast?.('Có lệnh đang trống Prompt — hãy nhập Prompt chung hoặc sửa riêng.', 'warn');
+    if (resolvedItems.some((r) => !r.finalText)) {
+      onToast?.('Có Task đang trống Prompt — hãy nhập Prompt chung hoặc sửa riêng.', 'warn');
       return;
     }
 
@@ -305,7 +361,8 @@ export default function BatchCreateTab({
     try {
       await onWakeBridge?.();
 
-      if (config.autoWakePoll || bridgeStopped) {
+      // Legacy wake poll only when running in agent_poll fallback mode
+      if (!isMuse2Api && (config.autoWakePoll || bridgeStopped)) {
         const targets =
           selectedAccounts.length > 0
             ? accounts.filter((a) => selectedAccounts.includes(a.id))
@@ -322,10 +379,6 @@ export default function BatchCreateTab({
             );
             if (res?.needs_manual) {
               await navigator.clipboard.writeText(msg).catch(() => {});
-              onToast?.(
-                `Acc "${acc.name}" chưa lưu phiên Webview — đã copy sẵn câu bật lại Poll!`,
-                'warn'
-              );
             }
           } catch {
             // non-fatal
@@ -335,15 +388,24 @@ export default function BatchCreateTab({
 
       const payload = resolvedItems.map((it) => ({
         client_id: it.client_id,
-        prompt: it.finalPrompt,
+        prompt: it.finalText,
         file_paths: it.files.map((f) => f.path),
         allowed_accounts: selectedAccounts,
+        execution_mode: isMuse2Api ? 'muse2api' : 'agent_poll',
+        task_kind: taskKind,
+        image_prompt: it.finalImagePrompt,
+        video_prompt: it.finalVideoPrompt,
+        image_count: Number(config.imageCount) || 2,
+        aspect_ratio: config.aspectRatio || '9:16',
+        video_duration: Number(config.videoDuration) || 5,
       }));
 
       const summary = await api.submitBatch(payload);
       if (summary.failed === 0) {
         onToast?.(
-          `Đã gửi thành công ${summary.succeeded}/${summary.total} lệnh lên Bridge!`,
+          isTwoStage
+            ? `Đã gửi ${summary.succeeded} Task tạo ảnh bước 1! Ảnh xong sẽ hiện ở mục Chờ duyệt ảnh.`
+            : `Đã gửi thành công ${summary.succeeded}/${summary.total} Task lên Bridge!`,
           'success'
         );
         setItems([]);
@@ -365,8 +427,9 @@ export default function BatchCreateTab({
   };
 
   const allFiles = items.flatMap((it) => it.files);
-  const imageCount = allFiles.filter((f) => !f.isVideo).length;
-  const videoCount = allFiles.filter((f) => f.isVideo).length;
+  const imageCount = allFiles.filter((f) => f.kind === 'image').length;
+  const videoCount = allFiles.filter((f) => f.kind === 'video').length;
+  const otherCount = allFiles.filter((f) => f.kind === 'audio' || f.kind === 'doc').length;
 
   return (
     <div className="h-full flex gap-5 overflow-hidden">
@@ -375,19 +438,23 @@ export default function BatchCreateTab({
         {/* Title & Subtitle */}
         <div className="shrink-0">
           <h1 className="text-2xl font-extrabold tracking-tight text-zinc-950">
-            Tạo Video Hàng Loạt
+            {isTwoStage
+              ? 'Tạo Ảnh → Duyệt → Video Hàng Loạt'
+              : taskKind === 'image_only'
+                ? 'Tạo Ảnh Hàng Loạt (Full-Res)'
+                : 'Tạo Video Hàng Loạt'}
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Xử lý nhiều ảnh/video bằng AI với 1 prompt chung. Hỗ trợ gộp nhiều file vào 1 lệnh, remake và phân bổ theo tài khoản.
+            Mỗi lệnh gửi lên là <strong>1 Task độc lập</strong>. Hỗ trợ đính kèm tới 10 file tham chiếu (Ảnh, Video, Audio, PDF/DOCX) cho mỗi Task.
           </p>
         </div>
 
         {/* Mode Segmented Pills */}
         <div className="shrink-0 flex flex-wrap items-center gap-2">
           {[
-            { id: 'batch', label: 'Xử lý hàng loạt', icon: Layers },
+            { id: 'batch', label: '1 File = 1 Task', icon: Layers },
+            { id: 'group', label: 'Gộp nhiều file vào 1 Task', icon: FilePlus2 },
             { id: 'remake', label: 'Remake / Nâng cấp', icon: Sparkles },
-            { id: 'group', label: 'Gộp 1 lệnh nhiều file', icon: FilePlus2 },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = workflowTab === tab.id;
@@ -421,10 +488,10 @@ export default function BatchCreateTab({
           >
             <Upload className="w-6 h-6 text-zinc-700 mb-2" />
             <div className="text-sm font-bold text-zinc-950">
-              Kéo thả ảnh / video vào đây
+              Kéo thả ảnh / video / audio / PDF tham chiếu vào đây
             </div>
             <div className="text-xs text-zinc-500 mt-0.5">
-              Hoặc bấm <strong>để chọn file</strong> · Hỗ trợ JPG, PNG, WEBP, MP4, MOV
+              Hỗ trợ JPG, PNG, WEBP, MP4, MOV, MP3, WAV, PDF, DOCX · Tối đa 10 file / Task
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 mt-3.5">
               <button
@@ -433,7 +500,7 @@ export default function BatchCreateTab({
                 className="px-4 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
               >
                 <Plus className="w-3.5 h-3.5" />
-                {workflowTab === 'group' ? 'Chọn nhiều file vào 1 lệnh' : 'Chọn file'}
+                {workflowTab === 'group' ? 'Chọn nhiều file vào 1 Task' : 'Chọn file tham chiếu'}
               </button>
               {workflowTab !== 'group' && (
                 <button
@@ -441,9 +508,16 @@ export default function BatchCreateTab({
                   onClick={() => handlePickFiles(true)}
                   className="px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
                 >
-                  <FilePlus2 className="w-3.5 h-3.5" /> + 1 lệnh nhiều file
+                  <FilePlus2 className="w-3.5 h-3.5" /> + 1 Task nhiều file
                 </button>
               )}
+              <button
+                type="button"
+                onClick={handleAddTextTask}
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <MessageSquarePlus className="w-3.5 h-3.5" /> + Task không file (chỉ Prompt)
+              </button>
             </div>
           </div>
 
@@ -453,8 +527,9 @@ export default function BatchCreateTab({
               <div className="flex items-center gap-2 text-zinc-700">
                 <ImageIcon className="w-4 h-4 text-zinc-500" />
                 <span>
-                  Đã chọn <strong className="text-zinc-950">{allFiles.length} file</strong> ({imageCount}{' '}
-                  ảnh, {videoCount} video) · <strong className="text-zinc-950">{items.length} lệnh</strong>
+                  <strong className="text-zinc-950">{items.length} Task</strong> · {allFiles.length}{' '}
+                  file ({imageCount} ảnh, {videoCount} video
+                  {otherCount > 0 ? `, ${otherCount} audio/tài liệu` : ''})
                 </span>
               </div>
               <div className="flex items-center gap-3">
@@ -479,20 +554,73 @@ export default function BatchCreateTab({
             </div>
           )}
 
-          {/* Global Prompt + Saved Prompt Chips */}
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-bold text-zinc-900">
-                Prompt chung (áp dụng cho tất cả file)
-              </label>
-              <button
-                type="button"
-                onClick={() => setShowSavePrompt((v) => !v)}
-                className="px-2.5 py-1 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Bookmark className="w-3.5 h-3.5" /> Lưu Prompt
-              </button>
-            </div>
+          {/* Dual Prompts (Stage 1 Image Prompt + Stage 2 Video Prompt) */}
+          <div className="flex flex-col gap-2.5">
+            {taskKind !== 'video_only' && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    {isTwoStage
+                      ? 'Prompt Bước 1 — Tạo Ảnh (từ ảnh tham chiếu)'
+                      : 'Prompt chung (áp dụng cho tất cả Task)'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivePromptTarget('image');
+                      setShowSavePrompt((v) => !v);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Bookmark className="w-3.5 h-3.5" /> Lưu Prompt
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  value={globalImagePrompt}
+                  onFocus={() => setActivePromptTarget('image')}
+                  onChange={(e) => setGlobalImagePrompt(e.target.value)}
+                  placeholder="Mô tả chi tiết ảnh muốn Muse tạo ra từ file tham chiếu..."
+                  className={`w-full bg-white border rounded-xl p-3 text-xs text-zinc-900 outline-none resize-none leading-relaxed ${
+                    activePromptTarget === 'image' ? 'border-zinc-900' : 'border-zinc-200'
+                  }`}
+                />
+              </div>
+            )}
+
+            {(isTwoStage || taskKind === 'video_only') && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
+                    <Video className="w-3.5 h-3.5" />
+                    {isTwoStage
+                      ? 'Prompt Bước 2 — Tạo Video (điền sẵn, có thể sửa lại khi duyệt ảnh)'
+                      : 'Prompt Tạo Video'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivePromptTarget('video');
+                      setShowSavePrompt((v) => !v);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Bookmark className="w-3.5 h-3.5" /> Lưu Prompt Video
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  value={globalVideoPrompt}
+                  onFocus={() => setActivePromptTarget('video')}
+                  onChange={(e) => setGlobalVideoPrompt(e.target.value)}
+                  placeholder="Mô tả chuyển động, góc quay, ánh sáng cho video..."
+                  className={`w-full bg-white border rounded-xl p-3 text-xs text-zinc-900 outline-none resize-none leading-relaxed ${
+                    activePromptTarget === 'video' ? 'border-zinc-900' : 'border-zinc-200'
+                  }`}
+                />
+              </div>
+            )}
 
             {showSavePrompt && (
               <div className="flex items-center gap-2 bg-zinc-50 border border-zinc-300 rounded-xl p-2">
@@ -500,7 +628,7 @@ export default function BatchCreateTab({
                   type="text"
                   value={promptTitle}
                   onChange={(e) => setPromptTitle(e.target.value)}
-                  placeholder="Tên mẫu Prompt (VD: remake pro, review sản phẩm...)"
+                  placeholder={`Tên mẫu Prompt (${activePromptTarget === 'video' ? 'Video' : 'Ảnh'})...`}
                   className="flex-1 bg-transparent text-xs text-zinc-900 outline-none px-1.5"
                 />
                 <button
@@ -520,16 +648,10 @@ export default function BatchCreateTab({
               </div>
             )}
 
-            <textarea
-              rows={3}
-              value={globalPrompt}
-              onChange={(e) => setGlobalPrompt(e.target.value)}
-              placeholder="Nhập mô tả yêu cầu chung cho Muse..."
-              className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl p-3 text-xs text-zinc-900 outline-none resize-none leading-relaxed"
-            />
-
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-zinc-500 mr-1">Prompt đã lưu:</span>
+              <span className="text-[11px] text-zinc-500 mr-1">
+                Nạp vào {activePromptTarget === 'video' ? 'Prompt Video' : 'Prompt Ảnh'}:
+              </span>
               {prompts.map((p) => (
                 <span
                   key={p.id}
@@ -538,7 +660,8 @@ export default function BatchCreateTab({
                   <button
                     type="button"
                     onClick={() => {
-                      setGlobalPrompt(p.content);
+                      if (activePromptTarget === 'video') setGlobalVideoPrompt(p.content);
+                      else setGlobalImagePrompt(p.content);
                       onToast?.(`Đã nạp mẫu "${p.title}"`, 'info');
                     }}
                     className="px-2.5 py-1 hover:bg-zinc-200 font-medium cursor-pointer max-w-[170px] truncate"
@@ -556,13 +679,6 @@ export default function BatchCreateTab({
                   </button>
                 </span>
               ))}
-              <button
-                type="button"
-                onClick={() => setShowSavePrompt(true)}
-                className="px-2.5 py-1 rounded-lg border border-zinc-200 hover:bg-zinc-100 text-[11px] font-medium text-zinc-600 cursor-pointer"
-              >
-                + Thêm prompt
-              </button>
             </div>
           </div>
 
@@ -570,47 +686,48 @@ export default function BatchCreateTab({
           <div ref={queueRef} className="flex flex-col gap-2.5 pt-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-sm font-bold text-zinc-950">
-                Hàng đợi xử lý ({items.length})
+                Danh sách Task chuẩn bị gửi ({items.length})
               </div>
 
-              {/* Account Selector Pills */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSelectedAccounts([])}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition ${
-                    selectedAccounts.length === 0
-                      ? 'bg-zinc-950 text-white border-zinc-950'
-                      : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50'
-                  }`}
-                >
-                  <Zap className="w-3 h-3" /> Tự động (Tất cả acc)
-                </button>
-                {accounts.map((acc) => {
-                  const picked = selectedAccounts.includes(acc.id);
-                  return (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      onClick={() => toggleAccount(acc.id)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition ${
-                        picked
-                          ? 'bg-zinc-950 text-white border-zinc-950'
-                          : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50'
-                      }`}
-                      title={`ID: ${acc.id}`}
-                    >
-                      <User className="w-3 h-3" />
-                      {acc.name}
-                    </button>
-                  );
-                })}
-              </div>
+              {/* Legacy Account Selector Pills (shown in agent_poll fallback mode) */}
+              {!isMuse2Api && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAccounts([])}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition ${
+                      selectedAccounts.length === 0
+                        ? 'bg-zinc-950 text-white border-zinc-950'
+                        : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50'
+                    }`}
+                  >
+                    <Zap className="w-3 h-3" /> Tự động (Tất cả acc)
+                  </button>
+                  {accounts.map((acc) => {
+                    const picked = selectedAccounts.includes(acc.id);
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => toggleAccount(acc.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer transition ${
+                          picked
+                            ? 'bg-zinc-950 text-white border-zinc-950'
+                            : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50'
+                        }`}
+                      >
+                        <User className="w-3 h-3" />
+                        {acc.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {items.length === 0 ? (
               <div className="border border-zinc-200 rounded-xl p-6 text-center text-xs text-zinc-400">
-                Chưa có file nào trong hàng đợi. Kéo thả ảnh/video vào khung phía trên để bắt đầu.
+                Chưa có Task nào. Kéo thả file tham chiếu vào khung phía trên hoặc bấm "+ Task không file".
               </div>
             ) : (
               <div className="border border-zinc-200 rounded-xl divide-y divide-zinc-100 bg-white overflow-hidden">
@@ -637,42 +754,44 @@ export default function BatchCreateTab({
                         {/* Thumbnail */}
                         <div className="relative w-14 h-10 rounded-lg bg-zinc-900 overflow-hidden shrink-0 flex items-center justify-center">
                           {first ? (
-                            first.isVideo ? (
+                            first.kind === 'video' ? (
                               <video
                                 src={api.toAssetUrl(first.path)}
                                 className="w-full h-full object-cover"
                                 muted
                               />
-                            ) : (
+                            ) : first.kind === 'image' ? (
                               <img
                                 src={api.toAssetUrl(first.path)}
                                 alt={first.name}
                                 className="w-full h-full object-cover"
                               />
+                            ) : first.kind === 'audio' ? (
+                              <Music className="w-4 h-4 text-zinc-300" />
+                            ) : (
+                              <FileText className="w-4 h-4 text-zinc-300" />
                             )
                           ) : (
-                            <ImageIcon className="w-4 h-4 text-zinc-500" />
+                            <Sparkles className="w-4 h-4 text-zinc-400" />
                           )}
                           {item.files.length > 1 && (
-                            <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-black/80 text-[9px] font-bold text-white">
+                            <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/80 text-[9px] font-bold text-white">
                               +{item.files.length - 1}
                             </span>
                           )}
                         </div>
 
-                        {/* File Info */}
-                        <div className="min-w-0 w-44 shrink-0">
+                        {/* Task Info */}
+                        <div className="min-w-0 w-48 shrink-0">
                           <div className="text-xs font-bold text-zinc-950 truncate">
-                            {first ? first.name : `Lệnh #${idx + 1} (Text)`}
+                            Task #{idx + 1}: {first ? first.name : 'Chỉ Prompt'}
                           </div>
                           <div className="text-[11px] text-zinc-500 flex items-center gap-1">
                             {item.files.length > 1
-                              ? `${item.files.length} file đính kèm`
-                              : first?.isVideo
-                                ? 'VIDEO'
-                                : first
-                                  ? 'IMAGE'
-                                  : 'PROMPT'}
+                              ? `${item.files.length} file tham chiếu`
+                              : first
+                                ? first.kind.toUpperCase()
+                                : 'TEXT'}
                             {item.useCustomPrompt && (
                               <span className="text-zinc-900 font-semibold">· Prompt riêng</span>
                             )}
@@ -703,8 +822,8 @@ export default function BatchCreateTab({
                           )}
                         </div>
 
-                        {/* Monochrome Progress Bar */}
-                        <div className="flex-1 min-w-[70px] flex items-center gap-2">
+                        {/* Progress Bar */}
+                        <div className="flex-1 min-w-[60px] flex items-center gap-2">
                           <div className="flex-1 h-1.5 rounded-full bg-zinc-200 overflow-hidden">
                             <div
                               className="h-full bg-zinc-950 rounded-full transition-all duration-300"
@@ -723,7 +842,7 @@ export default function BatchCreateTab({
                             onClick={() => handleAddFilesToItem(item.client_id)}
                             disabled={submitting}
                             className="p-1.5 rounded-lg hover:bg-zinc-200/70 text-zinc-600 hover:text-zinc-950 cursor-pointer"
-                            title="Thêm ảnh/video vào lệnh này"
+                            title="Thêm file tham chiếu vào Task này"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
@@ -740,7 +859,7 @@ export default function BatchCreateTab({
                                 ? 'bg-zinc-950 text-white'
                                 : 'hover:bg-zinc-200/70 text-zinc-600 hover:text-zinc-950'
                             }`}
-                            title="Sửa Prompt riêng & danh sách file của lệnh này"
+                            title="Sửa Prompt riêng & file của Task này"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
@@ -753,14 +872,14 @@ export default function BatchCreateTab({
                             }
                             disabled={submitting}
                             className="p-1.5 rounded-lg hover:bg-rose-50 text-zinc-400 hover:text-rose-600 cursor-pointer"
-                            title="Xóa lệnh này"
+                            title="Xóa Task này"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
 
-                      {/* Expandable Per-Item Multi-File & Custom Prompt Editor */}
+                      {/* Expandable Per-Task Multi-File & Dual Custom Prompt Editor */}
                       {editingPromptId === item.client_id && (
                         <div className="ml-7 mt-1 p-3 rounded-xl bg-zinc-50 border border-zinc-200 flex flex-col gap-2">
                           {item.files.length > 0 && (
@@ -770,8 +889,12 @@ export default function BatchCreateTab({
                                   key={f.path}
                                   className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-zinc-200 text-[11px] text-zinc-700"
                                 >
-                                  {f.isVideo ? (
+                                  {f.kind === 'video' ? (
                                     <Video className="w-3 h-3 text-zinc-500" />
+                                  ) : f.kind === 'audio' ? (
+                                    <Music className="w-3 h-3 text-zinc-500" />
+                                  ) : f.kind === 'doc' ? (
+                                    <FileText className="w-3 h-3 text-zinc-500" />
                                   ) : (
                                     <ImageIcon className="w-3 h-3 text-zinc-500" />
                                   )}
@@ -789,22 +912,66 @@ export default function BatchCreateTab({
                               ))}
                             </div>
                           )}
-                          <textarea
-                            rows={2}
-                            value={item.useCustomPrompt ? item.prompt : globalPrompt}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setItems((prev) =>
-                                prev.map((x) =>
-                                  x.client_id === item.client_id
-                                    ? { ...x, prompt: val, useCustomPrompt: true }
-                                    : x
-                                )
-                              );
-                            }}
-                            placeholder="Nhập Prompt riêng cho lệnh này..."
-                            className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-lg p-2 text-xs text-zinc-900 outline-none resize-none"
-                          />
+
+                          {taskKind !== 'video_only' && (
+                            <div className="flex flex-col gap-1">
+                              <span className="text-[11px] font-semibold text-zinc-600">
+                                Prompt Ảnh riêng (Bước 1)
+                              </span>
+                              <textarea
+                                rows={2}
+                                value={item.useCustomPrompt ? item.imagePrompt : globalImagePrompt}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setItems((prev) =>
+                                    prev.map((x) =>
+                                      x.client_id === item.client_id
+                                        ? {
+                                            ...x,
+                                            imagePrompt: val,
+                                            videoPrompt: x.useCustomPrompt
+                                              ? x.videoPrompt
+                                              : globalVideoPrompt,
+                                            useCustomPrompt: true,
+                                          }
+                                        : x
+                                    )
+                                  );
+                                }}
+                                className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-lg p-2 text-xs text-zinc-900 outline-none resize-none"
+                              />
+                            </div>
+                          )}
+
+                          {(isTwoStage || taskKind === 'video_only') && (
+                            <div className="flex flex-col gap-1">
+                              <span className="text-[11px] font-semibold text-zinc-600">
+                                Prompt Video riêng (Bước 2)
+                              </span>
+                              <textarea
+                                rows={2}
+                                value={item.useCustomPrompt ? item.videoPrompt : globalVideoPrompt}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setItems((prev) =>
+                                    prev.map((x) =>
+                                      x.client_id === item.client_id
+                                        ? {
+                                            ...x,
+                                            videoPrompt: val,
+                                            imagePrompt: x.useCustomPrompt
+                                              ? x.imagePrompt
+                                              : globalImagePrompt,
+                                            useCustomPrompt: true,
+                                          }
+                                        : x
+                                    )
+                                  );
+                                }}
+                                className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-lg p-2 text-xs text-zinc-900 outline-none resize-none"
+                              />
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -819,6 +986,11 @@ export default function BatchCreateTab({
         <div className="shrink-0 pt-3 border-t border-zinc-200 flex items-center justify-between gap-3">
           <div className="text-xs text-zinc-500">
             Đã chọn: <strong className="text-zinc-950">{checkedIds.size}</strong>
+            {isTwoStage && (
+              <span className="ml-2 text-zinc-500">
+                · Bước 1 sẽ tạo <strong>{config.imageCount || 2} ảnh/Task</strong> ({config.aspectRatio})
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -842,7 +1014,9 @@ export default function BatchCreateTab({
               )}
               {submitting
                 ? 'Đang đẩy lên Bridge...'
-                : `Xử lý hàng loạt (${items.length} lệnh)`}
+                : isTwoStage
+                  ? `Chạy Bước 1: Tạo Ảnh (${items.length} Task)`
+                  : `Xử lý hàng loạt (${items.length} Task)`}
             </button>
           </div>
         </div>
@@ -853,6 +1027,7 @@ export default function BatchCreateTab({
         config={config}
         onChange={updateConfig}
         bridgeStopped={bridgeStopped}
+        executionMode={executionMode}
       />
     </div>
   );

@@ -1,16 +1,18 @@
 mod auth;
 mod config;
 mod db;
+mod muse2api_client;
 mod routes;
 mod storage;
+mod worker;
 
 use crate::config::AppConfig;
-use crate::db::Database;
+use crate::db::{Database, RuntimeSecrets};
 use crate::storage::StorageProvider;
 use axum::{
     extract::DefaultBodyLimit,
     middleware,
-    routing::{get, post, put},
+    routing::{delete, get, patch, post, put},
     Router,
 };
 use std::net::SocketAddr;
@@ -23,6 +25,21 @@ pub struct AppState {
     pub config: AppConfig,
     pub db: Database,
     pub storage: StorageProvider,
+}
+
+impl AppState {
+    pub fn default_runtime_secrets(&self) -> RuntimeSecrets {
+        RuntimeSecrets {
+            execution_mode: self.config.execution_mode,
+            muse2api_url: self.config.muse2api_url.clone(),
+            muse2api_key: self.config.muse2api_key.clone(),
+            worker_concurrency: self.config.worker_concurrency,
+        }
+    }
+
+    pub fn runtime_secrets(&self) -> RuntimeSecrets {
+        self.db.get_runtime_secrets(&self.default_runtime_secrets())
+    }
 }
 
 #[tokio::main]
@@ -44,7 +61,10 @@ async fn main() {
         storage,
     });
 
-    // Background sweeper: recover commands stuck in `processing` > claim_timeout_secs (default 2h)
+    // Spawn Muse2Api Executor Worker (handles `execution_mode = muse2api` tasks)
+    worker::spawn_muse2api_worker(state.clone());
+
+    // Background sweeper: recover commands stuck in running states > claim_timeout_secs
     let sweeper_db = db.clone();
     let timeout_secs = config.claim_timeout_secs;
     tokio::spawn(async move {
@@ -53,7 +73,7 @@ async fn main() {
             interval.tick().await;
             match sweeper_db.recover_stuck_commands(timeout_secs) {
                 Ok(n) if n > 0 => {
-                    tracing::warn!("Recovered {n} stuck processing command(s) back to pending");
+                    tracing::warn!("Recovered {n} stuck command(s) back to pending");
                 }
                 Err(e) => tracing::error!("Stuck command sweeper error: {e}"),
                 _ => {}
@@ -61,12 +81,25 @@ async fn main() {
         }
     });
 
-    // Protected /commands & /bridge routes requiring `Authorization: Bearer <MUSE_BRIDGE_TOKEN>`
+    // Protected routes requiring `Authorization: Bearer <MUSE_BRIDGE_TOKEN>`
     let protected = Router::new()
         .route(
             "/commands",
             post(routes::commands::create_command).get(routes::commands::list_commands),
         )
+        .route(
+            "/commands/batch-approve-video",
+            post(routes::commands::batch_approve_video),
+        )
+        .route(
+            "/commands/clear-history",
+            post(routes::commands::clear_history),
+        )
+        .route(
+            "/commands/{id}",
+            get(routes::commands::get_command).delete(routes::commands::delete_command),
+        )
+        .route("/commands/{id}/start", post(routes::commands::start_command))
         .route("/commands/{id}/claim", post(routes::commands::claim_command))
         .route(
             "/commands/{id}/upload-url",
@@ -76,16 +109,78 @@ async fn main() {
             "/commands/{id}/result",
             post(routes::commands::submit_result),
         )
+        .route(
+            "/commands/{id}/regenerate-images",
+            post(routes::commands::regenerate_images),
+        )
+        .route(
+            "/commands/{id}/approve-video",
+            post(routes::commands::approve_video),
+        )
+        .route("/commands/{id}/retry", post(routes::commands::retry_command))
+        .route(
+            "/commands/{id}/files/{file_id}",
+            delete(routes::commands::delete_command_file),
+        )
         .route("/bridge/status", get(routes::control::get_status))
         .route("/bridge/heartbeat", post(routes::control::heartbeat))
         .route("/bridge/pause", post(routes::control::pause))
         .route("/bridge/stop-all", post(routes::control::stop_all))
+        .route(
+            "/bridge/runtime-settings",
+            get(routes::muse2api_proxy::get_runtime_settings)
+                .put(routes::muse2api_proxy::update_runtime_settings),
+        )
+        // Authenticated proxy to muse2api admin endpoints
+        .route("/muse2api/health", get(routes::muse2api_proxy::health))
+        .route(
+            "/muse2api/accounts",
+            get(routes::muse2api_proxy::list_accounts).post(routes::muse2api_proxy::add_account),
+        )
+        .route(
+            "/muse2api/accounts/keepalive",
+            post(routes::muse2api_proxy::keepalive_all),
+        )
+        .route(
+            "/muse2api/accounts/{aid}",
+            patch(routes::muse2api_proxy::patch_account)
+                .delete(routes::muse2api_proxy::delete_account),
+        )
+        .route(
+            "/muse2api/accounts/{aid}/test",
+            post(routes::muse2api_proxy::test_account),
+        )
+        .route(
+            "/muse2api/accounts/{aid}/quota",
+            post(routes::muse2api_proxy::check_account_quota),
+        )
+        .route(
+            "/muse2api/accounts/{aid}/proxy/test",
+            post(routes::muse2api_proxy::test_account_proxy),
+        )
+        .route(
+            "/muse2api/accounts/{aid}/keepalive",
+            post(routes::muse2api_proxy::keepalive_one),
+        )
+        .route(
+            "/muse2api/quota",
+            post(routes::muse2api_proxy::check_all_quota),
+        )
+        .route(
+            "/muse2api/generation-queue",
+            get(routes::muse2api_proxy::get_generation_queue)
+                .put(routes::muse2api_proxy::update_generation_queue),
+        )
+        .route(
+            "/muse2api/extension.zip",
+            get(routes::muse2api_proxy::download_extension),
+        )
         .route_layer(middleware::from_fn_with_state(
             config.bridge_token.clone(),
             auth::require_bearer_token,
         ));
 
-    // Public routes + signed storage proxy routes (authenticated by HMAC token in URL)
+    // Public routes + signed storage proxy routes
     let app = Router::new()
         .route("/healthz", get(routes::health::healthz))
         .route("/muse-bootstrap.md", get(routes::bootstrap::muse_bootstrap_md))
@@ -103,7 +198,7 @@ async fn main() {
         )
         .merge(protected)
         .with_state(state)
-        .layer(DefaultBodyLimit::max(210 * 1024 * 1024)) // allow up to 200MB uploads + overhead
+        .layer(DefaultBodyLimit::max(210 * 1024 * 1024))
         .layer(
             CorsLayer::new()
                 .allow_origin(Any)
@@ -117,14 +212,15 @@ async fn main() {
         .expect("Invalid HOST:PORT");
 
     tracing::info!(
-        "Muse Bridge Server listening on http://{addr} (public: {}, storage: {})",
+        "Muse Bridge Server listening on http://{addr} (public: {}, storage: {}, mode: {}, muse2api: {})",
         config.public_base_url,
-        config.storage_label()
+        config.storage_label(),
+        config.execution_mode.as_str(),
+        config.muse2api_url,
     );
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
-        .expect("Failed to bind TCP listener");
-
-    axum::serve(listener, app).await.expect("Server error");
+        .expect("Failed to bind address");
+    axum::serve(listener, app).await.expect("Server crashed");
 }

@@ -14,6 +14,37 @@ export const api = {
   downloadOutput: (downloadUrl, filename) =>
     invoke('download_output', { downloadUrl, filename }),
 
+  // 2-stage workflow & history cleanup
+  regenerateTaskImages: ({ commandId, imagePrompt, imageCount, aspectRatio }) =>
+    invoke('regenerate_task_images', {
+      commandId,
+      imagePrompt: imagePrompt ?? null,
+      imageCount: imageCount ?? null,
+      aspectRatio: aspectRatio ?? null,
+    }),
+  approveTaskVideo: ({ commandId, selectedFileIds, videoPrompt, videoDuration, aspectRatio }) =>
+    invoke('approve_task_video', {
+      commandId,
+      selectedFileIds,
+      videoPrompt: videoPrompt ?? null,
+      videoDuration: videoDuration ?? null,
+      aspectRatio: aspectRatio ?? null,
+    }),
+  batchApproveTaskVideos: (items) => invoke('batch_approve_task_videos', { items }),
+  retryTask: (commandId) => invoke('retry_task', { commandId }),
+  deleteTask: (commandId) => invoke('delete_task', { commandId }),
+  deleteTaskFile: (commandId, fileId) => invoke('delete_task_file', { commandId, fileId }),
+  clearTaskHistory: (statuses = ['done', 'failed']) =>
+    invoke('clear_task_history', { statuses }),
+
+  // Runtime execution mode & muse2api proxy
+  getRuntimeSettings: () => invoke('get_runtime_settings'),
+  updateRuntimeSettings: (payload) => invoke('update_runtime_settings', { payload }),
+  muse2apiRequest: (method, path, body = null) =>
+    invoke('muse2api_request', { method, path, body }),
+  downloadMuse2ApiExtension: () => invoke('download_muse2api_extension'),
+
+  // Legacy local accounts (Agent Poll fallback)
   listAccounts: () => invoke('list_accounts'),
   addAccount: (payload) => invoke('add_account', { payload }),
   markAccountBootstrapped: (accountId, done) =>
@@ -46,8 +77,13 @@ export const api = {
       multiple: true,
       filters: [
         {
-          name: 'Ảnh & Video',
-          extensions: ['jpg', 'jpeg', 'png', 'webp', 'mp4', 'mov', 'webm'],
+          name: 'Ảnh, Video, Audio & Tài liệu',
+          extensions: [
+            'jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif', 'avif',
+            'mp4', 'mov', 'webm', '3gp',
+            'mp3', 'wav', 'm4a', 'ogg', 'flac', 'aac', 'opus',
+            'pdf', 'doc', 'docx',
+          ],
         },
       ],
     }),

@@ -10,10 +10,16 @@ import {
   ChevronUp,
   ChevronDown,
   Zap,
+  Image as ImageIcon,
+  Clock,
+  Layers,
 } from 'lucide-react';
 
 export const DEFAULT_PROCESSING_CONFIG = {
-  appendToPrompt: true,
+  taskKind: 'image_to_video', // 'image_to_video' | 'image_only' | 'video_only'
+  imageCount: 2, // 1..4 images per task in Stage 1
+  videoDuration: 5, // 5 | 6 | 8 | 10
+  appendToPrompt: false,
   mode: 'auto', // 'auto' | 'remake' | 'remake_pro'
   ttsVoice: 'keep_original',
   format: 'mp4',
@@ -25,6 +31,25 @@ export const DEFAULT_PROCESSING_CONFIG = {
   upscale: false,
   autoWakePoll: false,
 };
+
+const TASK_KINDS = [
+  {
+    id: 'image_to_video',
+    title: 'Ảnh → Duyệt → Video (2 bước)',
+    desc: 'Tạo 1–4 ảnh trước, bạn duyệt chọn nhiều ảnh rồi mới tạo video',
+    badge: 'Khuyên dùng',
+  },
+  {
+    id: 'image_only',
+    title: 'Chỉ tạo Ảnh (Full-Res)',
+    desc: 'Tạo ảnh gốc độ phân giải cao từ prompt & file tham chiếu',
+  },
+  {
+    id: 'video_only',
+    title: 'Tạo Video trực tiếp',
+    desc: 'Đi thẳng từ ảnh/video/audio tham chiếu sang video MP4',
+  },
+];
 
 const MODES = [
   {
@@ -103,10 +128,16 @@ function ToggleRow({ icon: Icon, label, checked, onChange }) {
   );
 }
 
-export default function ProcessingConfigPanel({ config, onChange, bridgeStopped = false }) {
-  const [advancedOpen, setAdvancedOpen] = useState(true);
+export default function ProcessingConfigPanel({
+  config,
+  onChange,
+  bridgeStopped = false,
+  executionMode = 'muse2api',
+}) {
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const patch = (partial) => onChange({ ...config, ...partial });
+  const isMuse2Api = executionMode !== 'agent_poll';
 
   return (
     <aside className="w-76 shrink-0 bg-[#FAFAFA] border border-zinc-200 rounded-2xl p-4 flex flex-col gap-4 overflow-y-auto">
@@ -116,142 +147,129 @@ export default function ProcessingConfigPanel({ config, onChange, bridgeStopped 
           <SlidersHorizontal className="w-4 h-4 text-zinc-700" />
           Cấu hình xử lý
         </h2>
-        <label
-          className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500 cursor-pointer select-none"
-          title="Tự động ghép cấu hình này vào cuối Prompt gửi cho Muse"
+        <span
+          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+            isMuse2Api
+              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+              : 'bg-amber-50 text-amber-800 border border-amber-200'
+          }`}
         >
-          <input
-            type="checkbox"
-            checked={config.appendToPrompt}
-            onChange={(e) => patch({ appendToPrompt: e.target.checked })}
-            className="accent-zinc-900"
-          />
-          Ghép Prompt
-        </label>
+          {isMuse2Api ? 'muse2api' : 'Agent Poll'}
+        </span>
       </div>
 
-      {/* Mode Radio Cards */}
-      <div className="flex flex-col gap-2">
-        <div className="text-xs font-semibold text-zinc-700">Chế độ xử lý</div>
+      {/* 2-Stage Pipeline Selector (muse2api mode) */}
+      {isMuse2Api && (
         <div className="flex flex-col gap-2">
-          {MODES.map((m) => {
-            const active = config.mode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => patch({ mode: m.id })}
-                className={`w-full text-left p-3 rounded-xl border transition cursor-pointer flex items-start gap-2.5 ${
-                  active
-                    ? 'bg-white border-zinc-900 shadow-2xs'
-                    : 'bg-white/70 border-zinc-200 hover:border-zinc-400'
-                }`}
-              >
-                <span
-                  className={`mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                    active ? 'border-zinc-950' : 'border-zinc-300'
+          <div className="text-xs font-semibold text-zinc-700 flex items-center gap-1.5">
+            <Layers className="w-3.5 h-3.5 text-zinc-500" /> Luồng tạo (Task Pipeline)
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {TASK_KINDS.map((tk) => {
+              const active = (config.taskKind || 'image_to_video') === tk.id;
+              return (
+                <button
+                  key={tk.id}
+                  type="button"
+                  onClick={() => patch({ taskKind: tk.id })}
+                  className={`w-full text-left p-2.5 rounded-xl border transition cursor-pointer flex items-start gap-2.5 ${
+                    active
+                      ? 'bg-white border-zinc-900 shadow-2xs'
+                      : 'bg-white/70 border-zinc-200 hover:border-zinc-400'
                   }`}
                 >
-                  {active && <span className="w-2 h-2 rounded-full bg-zinc-950" />}
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
-                    {m.title}
-                    {m.pro && <Crown className="w-3.5 h-3.5 text-zinc-900" />}
+                  <span
+                    className={`mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                      active ? 'border-zinc-950' : 'border-zinc-300'
+                    }`}
+                  >
+                    {active && <span className="w-2 h-2 rounded-full bg-zinc-950" />}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-zinc-950 flex items-center gap-1.5">
+                      <span>{tk.title}</span>
+                    </div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5 leading-snug">{tk.desc}</div>
                   </div>
-                  <div className="text-[11px] text-zinc-500 mt-0.5 leading-snug">{m.desc}</div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* TTS Voice */}
-      <div className="flex flex-col gap-1.5">
-        <label className="text-xs font-semibold text-zinc-700">Giọng đọc (TTS)</label>
-        <div className="relative flex items-center">
-          <AudioLines className="w-3.5 h-3.5 text-zinc-500 absolute left-3 pointer-events-none" />
-          <select
-            value={config.ttsVoice}
-            onChange={(e) => patch({ ttsVoice: e.target.value })}
-            className="w-full bg-white border border-zinc-200 hover:border-zinc-400 focus:border-zinc-900 rounded-xl pl-8 pr-3 py-2 text-xs font-medium text-zinc-900 outline-none cursor-pointer"
-          >
-            {TTS_OPTIONS.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Output Settings */}
-      <div className="flex flex-col gap-2.5">
-        <div className="text-xs font-semibold text-zinc-700">Đầu ra</div>
-
-        <div className="grid grid-cols-12 items-center gap-2">
-          <span className="col-span-5 text-xs text-zinc-500">Định dạng</span>
-          <div className="col-span-7 relative flex items-center">
-            <Film className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
-            <select
-              value={config.format}
-              onChange={(e) => patch({ format: e.target.value })}
-              className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-lg pl-7 pr-2 py-1.5 text-xs font-medium text-zinc-900 outline-none cursor-pointer"
-            >
-              <option value="mp4">MP4 (khuyến nghị)</option>
-              <option value="mov">MOV</option>
-              <option value="png">Ảnh PNG / JPG</option>
-            </select>
+                </button>
+              );
+            })}
           </div>
         </div>
+      )}
+
+      {/* Stage 1 Image Count + Aspect Ratio + Video Duration */}
+      <div className="flex flex-col gap-2.5 border-t border-zinc-200 pt-3">
+        <div className="text-xs font-semibold text-zinc-700">Thông số ảnh & video</div>
+
+        {isMuse2Api && config.taskKind !== 'video_only' && (
+          <div className="grid grid-cols-12 items-center gap-2">
+            <span className="col-span-6 text-xs text-zinc-500 flex items-center gap-1">
+              <ImageIcon className="w-3.5 h-3.5" /> Ảnh bước 1 / Task
+            </span>
+            <div className="col-span-6 grid grid-cols-4 gap-1">
+              {[1, 2, 3, 4].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => patch({ imageCount: n })}
+                  className={`py-1 rounded-lg text-xs font-bold border cursor-pointer transition ${
+                    (config.imageCount || 2) === n
+                      ? 'bg-zinc-950 text-white border-zinc-950'
+                      : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                  }`}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-12 items-center gap-2">
-          <span className="col-span-5 text-xs text-zinc-500">Độ phân giải</span>
+          <span className="col-span-5 text-xs text-zinc-500 flex items-center gap-1">
+            <Ratio className="w-3.5 h-3.5" /> Tỉ lệ khung
+          </span>
           <select
-            value={config.resolution}
-            onChange={(e) => patch({ resolution: e.target.value })}
+            value={config.aspectRatio || '9:16'}
+            onChange={(e) => patch({ aspectRatio: e.target.value })}
             className="col-span-7 bg-white border border-zinc-200 focus:border-zinc-900 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-900 outline-none cursor-pointer"
           >
-            <option value="1080p">1080p (FHD)</option>
-            <option value="720p">720p (HD)</option>
-            <option value="4k">4K (UHD)</option>
+            <option value="9:16">9:16 (Dọc / TikTok, Reels)</option>
+            <option value="16:9">16:9 (Ngang / YouTube)</option>
+            <option value="1:1">1:1 (Vuông)</option>
+            <option value="4:3">4:3 (Ngang cổ điển)</option>
+            <option value="3:4">3:4 (Dọc chân dung)</option>
           </select>
         </div>
 
-        <div className="grid grid-cols-12 items-center gap-2">
-          <span className="col-span-5 text-xs text-zinc-500">FPS / Tỉ lệ</span>
-          <div className="col-span-7 grid grid-cols-2 gap-1.5">
+        {(!isMuse2Api || config.taskKind !== 'image_only') && (
+          <div className="grid grid-cols-12 items-center gap-2">
+            <span className="col-span-5 text-xs text-zinc-500 flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5" /> Thời lượng
+            </span>
             <select
-              value={config.fps}
-              onChange={(e) => patch({ fps: e.target.value })}
-              className="bg-white border border-zinc-200 focus:border-zinc-900 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-900 outline-none cursor-pointer"
+              value={config.videoDuration || 5}
+              onChange={(e) => patch({ videoDuration: Number(e.target.value) })}
+              className="col-span-7 bg-white border border-zinc-200 focus:border-zinc-900 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-900 outline-none cursor-pointer"
             >
-              <option value="30">30 FPS</option>
-              <option value="60">60 FPS</option>
-              <option value="24">24 FPS</option>
-            </select>
-            <select
-              value={config.aspectRatio}
-              onChange={(e) => patch({ aspectRatio: e.target.value })}
-              className="bg-white border border-zinc-200 focus:border-zinc-900 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-900 outline-none cursor-pointer"
-            >
-              <option value="9:16">9:16</option>
-              <option value="16:9">16:9</option>
-              <option value="1:1">1:1</option>
+              <option value={5}>5 giây</option>
+              <option value={6}>6 giây</option>
+              <option value={8}>8 giây</option>
+              <option value={10}>10 giây</option>
             </select>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Advanced Toggles */}
-      <div className="border-t border-zinc-200 pt-3 flex flex-col gap-1.5">
+      {/* Advanced / Legacy Prompt Suffix Options */}
+      <div className="border-t border-zinc-200 pt-3 flex flex-col gap-2">
         <button
           type="button"
           onClick={() => setAdvancedOpen((v) => !v)}
-          className="flex items-center justify-between text-xs font-semibold text-zinc-800 cursor-pointer mb-1"
+          className="flex items-center justify-between text-xs font-semibold text-zinc-800 cursor-pointer"
         >
-          <span>Tùy chọn nâng cao</span>
+          <span>Tùy chọn Prompt nâng cao</span>
           {advancedOpen ? (
             <ChevronUp className="w-3.5 h-3.5 text-zinc-500" />
           ) : (
@@ -260,7 +278,76 @@ export default function ProcessingConfigPanel({ config, onChange, bridgeStopped 
         </button>
 
         {advancedOpen && (
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-2.5 pt-1">
+            <label className="inline-flex items-center gap-2 text-xs text-zinc-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={config.appendToPrompt}
+                onChange={(e) => patch({ appendToPrompt: e.target.checked })}
+                className="accent-zinc-900"
+              />
+              Tự động ghép cấu hình vào cuối Prompt
+            </label>
+
+            <div className="flex flex-col gap-1.5">
+              {MODES.map((m) => {
+                const active = config.mode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => patch({ mode: m.id })}
+                    className={`w-full text-left px-2.5 py-2 rounded-xl border transition cursor-pointer flex items-center justify-between ${
+                      active
+                        ? 'bg-white border-zinc-900'
+                        : 'bg-white/70 border-zinc-200 hover:border-zinc-400'
+                    }`}
+                  >
+                    <span className="text-xs font-bold text-zinc-900 flex items-center gap-1">
+                      {m.title}
+                      {m.pro && <Crown className="w-3 h-3 text-zinc-900" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative flex items-center">
+              <AudioLines className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
+              <select
+                value={config.ttsVoice}
+                onChange={(e) => patch({ ttsVoice: e.target.value })}
+                className="w-full bg-white border border-zinc-200 rounded-lg pl-8 pr-2 py-1.5 text-xs text-zinc-900 outline-none cursor-pointer"
+              >
+                {TTS_OPTIONS.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <select
+                value={config.format}
+                onChange={(e) => patch({ format: e.target.value })}
+                className="bg-white border border-zinc-200 rounded-lg px-2 py-1.5 text-xs text-zinc-900 outline-none cursor-pointer"
+              >
+                <option value="mp4">MP4</option>
+                <option value="mov">MOV</option>
+                <option value="png">PNG/JPG</option>
+              </select>
+              <select
+                value={config.resolution}
+                onChange={(e) => patch({ resolution: e.target.value })}
+                className="bg-white border border-zinc-200 rounded-lg px-2 py-1.5 text-xs text-zinc-900 outline-none cursor-pointer"
+              >
+                <option value="1080p">1080p</option>
+                <option value="720p">720p</option>
+                <option value="4k">4K</option>
+              </select>
+            </div>
+
             <ToggleRow
               icon={Scissors}
               label="Tự động chia cảnh"
@@ -268,23 +355,19 @@ export default function ProcessingConfigPanel({ config, onChange, bridgeStopped 
               onChange={(v) => patch({ autoSplitScenes: v })}
             />
             <ToggleRow
-              icon={Ratio}
-              label={`Chuẩn hóa tỉ lệ (${config.aspectRatio})`}
-              checked={config.normalizeAspectRatio}
-              onChange={(v) => patch({ normalizeAspectRatio: v })}
-            />
-            <ToggleRow
               icon={Sparkles}
               label="Tăng chất lượng (Upscale)"
               checked={config.upscale}
               onChange={(v) => patch({ upscale: v })}
             />
-            <ToggleRow
-              icon={Zap}
-              label="Bật lại Poll ngầm khi gửi"
-              checked={config.autoWakePoll || bridgeStopped}
-              onChange={(v) => patch({ autoWakePoll: v })}
-            />
+            {!isMuse2Api && (
+              <ToggleRow
+                icon={Zap}
+                label="Bật lại Poll ngầm khi gửi"
+                checked={config.autoWakePoll || bridgeStopped}
+                onChange={(v) => patch({ autoWakePoll: v })}
+              />
+            )}
           </div>
         )}
       </div>
