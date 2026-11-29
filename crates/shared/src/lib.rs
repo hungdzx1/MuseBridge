@@ -76,6 +76,31 @@ impl ExecutionMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+pub enum MediaProvider {
+    #[default]
+    Muse,
+    Flow,
+}
+
+impl MediaProvider {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Muse => "muse",
+            Self::Flow => "flow",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.trim().to_lowercase().as_str() {
+            "muse" | "muse2api" => Some(Self::Muse),
+            "flow" | "flow2api" => Some(Self::Flow),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum TaskKind {
     #[default]
     ImageToVideo,
@@ -201,6 +226,10 @@ pub struct CommandRecord {
     pub execution_mode: ExecutionMode,
     #[serde(default)]
     pub task_kind: TaskKind,
+    #[serde(default)]
+    pub image_provider: MediaProvider,
+    #[serde(default)]
+    pub video_provider: MediaProvider,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -241,6 +270,10 @@ pub struct CreateCommandRequest {
     #[serde(default)]
     pub task_kind: Option<TaskKind>,
     #[serde(default)]
+    pub image_provider: Option<MediaProvider>,
+    #[serde(default)]
+    pub video_provider: Option<MediaProvider>,
+    #[serde(default)]
     pub image_prompt: Option<String>,
     #[serde(default)]
     pub video_prompt: Option<String>,
@@ -262,6 +295,8 @@ pub struct RegenerateImagesRequest {
     pub image_count: Option<u32>,
     #[serde(default)]
     pub aspect_ratio: Option<String>,
+    #[serde(default)]
+    pub image_provider: Option<MediaProvider>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -273,6 +308,8 @@ pub struct ApproveVideoRequest {
     pub video_duration: Option<u32>,
     #[serde(default)]
     pub aspect_ratio: Option<String>,
+    #[serde(default)]
+    pub video_provider: Option<MediaProvider>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -285,6 +322,8 @@ pub struct BatchApproveVideoItem {
     pub video_duration: Option<u32>,
     #[serde(default)]
     pub aspect_ratio: Option<String>,
+    #[serde(default)]
+    pub video_provider: Option<MediaProvider>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -304,6 +343,14 @@ pub struct RuntimeBridgeSettings {
     pub muse2api_url: String,
     pub muse2api_key_set: bool,
     pub worker_concurrency: u32,
+    #[serde(default)]
+    pub flow2api_url: String,
+    #[serde(default)]
+    pub flow2api_key_set: bool,
+    #[serde(default)]
+    pub flow2api_admin_user: String,
+    #[serde(default)]
+    pub flow2api_admin_pass_set: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -316,6 +363,14 @@ pub struct UpdateRuntimeBridgeSettings {
     pub muse2api_key: Option<String>,
     #[serde(default)]
     pub worker_concurrency: Option<u32>,
+    #[serde(default)]
+    pub flow2api_url: Option<String>,
+    #[serde(default)]
+    pub flow2api_key: Option<String>,
+    #[serde(default)]
+    pub flow2api_admin_user: Option<String>,
+    #[serde(default)]
+    pub flow2api_admin_pass: Option<String>,
 }
 
 fn default_true() -> bool {

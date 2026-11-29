@@ -1,7 +1,10 @@
 use crate::db::StoredFileRow;
+use crate::flow2api_client::Flow2ApiClient;
 use crate::muse2api_client::{CategorizedRefs, Muse2ApiClient};
 use crate::AppState;
-use muse_shared::{CommandRecord, CommandStatus, FileDirection, FileStage, TaskKind};
+use muse_shared::{
+    CommandRecord, CommandStatus, FileDirection, FileStage, MediaProvider, TaskKind,
+};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -67,30 +70,293 @@ pub fn spawn_muse2api_worker(state: Arc<AppState>) {
 
 async fn process_job(state: Arc<AppState>, cmd: CommandRecord, files: Vec<StoredFileRow>) {
     let sec = state.runtime_secrets();
-    if sec.muse2api_url.is_empty() {
-        let stage = if cmd.status == CommandStatus::GeneratingVideo {
-            "video"
+
+    match cmd.status {
+        CommandStatus::GeneratingImage => match cmd.image_provider {
+            MediaProvider::Flow => {
+                if sec.flow2api_url.is_empty() {
+                    let _ = state.db.fail_worker_stage(
+                        &cmd.id,
+                        "image",
+                        "Chưa cấu hình FLOW2API_URL trên Bridge Server.",
+                    );
+                    return;
+                }
+                let client = Flow2ApiClient::new(sec.flow2api_url, sec.flow2api_key);
+                run_flow_image_stage(state, client, cmd, files).await;
+            }
+            MediaProvider::Muse => {
+                if sec.muse2api_url.is_empty() {
+                    let _ = state.db.fail_worker_stage(
+                        &cmd.id,
+                        "image",
+                        "Chưa cấu hình MUSE2API_URL trên Bridge Server.",
+                    );
+                    return;
+                }
+                let client = Muse2ApiClient::new(sec.muse2api_url, sec.muse2api_key);
+                run_image_stage(state, client, cmd, files).await;
+            }
+        },
+        CommandStatus::GeneratingVideo => match cmd.video_provider {
+            MediaProvider::Flow => {
+                if sec.flow2api_url.is_empty() {
+                    let _ = state.db.fail_worker_stage(
+                        &cmd.id,
+                        "video",
+                        "Chưa cấu hình FLOW2API_URL trên Bridge Server.",
+                    );
+                    return;
+                }
+                let client = Flow2ApiClient::new(sec.flow2api_url, sec.flow2api_key);
+                run_flow_video_stage(state, client, cmd, files).await;
+            }
+            MediaProvider::Muse => {
+                if sec.muse2api_url.is_empty() {
+                    let _ = state.db.fail_worker_stage(
+                        &cmd.id,
+                        "video",
+                        "Chưa cấu hình MUSE2API_URL trên Bridge Server.",
+                    );
+                    return;
+                }
+                let client = Muse2ApiClient::new(sec.muse2api_url, sec.muse2api_key);
+                run_video_stage(state, client, cmd, files).await;
+            }
+        },
+        _ => {}
+    }
+}
+
+async fn run_flow_image_stage(
+    state: Arc<AppState>,
+    client: Flow2ApiClient,
+    cmd: CommandRecord,
+    files: Vec<StoredFileRow>,
+) {
+    let input_files: Vec<&StoredFileRow> = files
+        .iter()
+        .filter(|f| f.stage == FileStage::Input)
+        .collect();
+
+    let mut refs = CategorizedRefs::default();
+    for f in input_files {
+        match state.storage.read_bytes(f).await {
+            Ok(bytes) => refs.push(&f.content_type, &bytes),
+            Err(e) => {
+                let _ = state.db.fail_worker_stage(
+                    &cmd.id,
+                    "image",
+                    &format!("Không đọc được file tham chiếu '{}': {e}", f.filename),
+                );
+                return;
+            }
+        }
+    }
+
+    let prompt = cmd
+        .image_prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cmd.text.as_str());
+
+    let count = cmd.image_count.clamp(1, 4);
+    let round = cmd.image_round.max(1);
+    let mut created_count = 0u32;
+    let mut errors: Vec<String> = Vec::new();
+    let mut total_gen_ms: u64 = 0;
+
+    for idx in 1..=count {
+        let base_progress = ((idx - 1) * 90) / count;
+        let _ = state
+            .db
+            .update_worker_progress(&cmd.id, base_progress.max(12), Some("flow2api"));
+
+        match client
+            .generate_image(prompt, cmd.aspect_ratio.as_deref(), &refs.images)
+            .await
+        {
+            Ok(media) => {
+                total_gen_ms += media.gen_ms;
+                let out_name = format!("stage1_r{round}_{idx}.{}", media.ext);
+                let file_id = format!("{}-{out_name}", &Uuid::new_v4().simple().to_string()[..12]);
+                let key = format!("commands/{}/{file_id}", cmd.id);
+                let size = media.bytes.len() as u64;
+
+                match state
+                    .storage
+                    .store_bytes(&key, &media.content_type, media.bytes)
+                    .await
+                {
+                    Ok(external_url) => {
+                        let row = StoredFileRow {
+                            file_id,
+                            command_id: cmd.id.clone(),
+                            filename: out_name,
+                            size,
+                            content_type: media.content_type,
+                            direction: FileDirection::Output,
+                            stage: FileStage::Stage1Image,
+                            round,
+                            storage_key: key,
+                            external_url,
+                        };
+                        if let Err(e) = state.db.add_file(&row) {
+                            errors.push(format!("Ảnh #{idx}: lỗi lưu DB: {e}"));
+                        } else {
+                            created_count += 1;
+                        }
+                    }
+                    Err(e) => errors.push(format!("Ảnh #{idx}: lỗi lưu Storage: {e}")),
+                }
+            }
+            Err(e) => errors.push(format!("Ảnh #{idx}: {e}")),
+        }
+    }
+
+    if created_count == 0 {
+        let msg = if errors.is_empty() {
+            "Flow không tạo được ảnh nào ở bước 1.".to_string()
         } else {
-            "image"
+            errors.join(" | ")
         };
-        let _ = state.db.fail_worker_stage(
-            &cmd.id,
-            stage,
-            "Chưa cấu hình MUSE2API_URL trên Bridge Server.",
-        );
+        let _ = state.db.fail_worker_stage(&cmd.id, "image", &msg);
         return;
     }
 
-    let client = Muse2ApiClient::new(sec.muse2api_url, sec.muse2api_key);
+    let next_status = match cmd.task_kind {
+        TaskKind::ImageToVideo => CommandStatus::AwaitingReview,
+        _ => CommandStatus::Done,
+    };
 
-    match cmd.status {
-        CommandStatus::GeneratingImage => {
-            run_image_stage(state, client, cmd, files).await;
+    let summary = if errors.is_empty() {
+        format!("Đã tạo xong {created_count} ảnh bằng Flow (Lượt {round}).")
+    } else {
+        format!(
+            "Đã tạo {created_count}/{count} ảnh bằng Flow (Lượt {round}). Lưu ý: {}",
+            errors.join(" | ")
+        )
+    };
+
+    let _ = state.db.finish_image_stage(
+        &cmd.id,
+        next_status,
+        &summary,
+        Some(0),
+        Some(total_gen_ms),
+        Some("flow2api"),
+    );
+}
+
+async fn run_flow_video_stage(
+    state: Arc<AppState>,
+    client: Flow2ApiClient,
+    cmd: CommandRecord,
+    files: Vec<StoredFileRow>,
+) {
+    let by_id: HashMap<&str, &StoredFileRow> =
+        files.iter().map(|f| (f.file_id.as_str(), f)).collect();
+
+    let selected_rows: Vec<&StoredFileRow> = if !cmd.selected_video_refs.is_empty() {
+        cmd.selected_video_refs
+            .iter()
+            .filter_map(|fid| by_id.get(fid.as_str()).copied())
+            .collect()
+    } else {
+        files
+            .iter()
+            .filter(|f| f.stage == FileStage::Input)
+            .collect()
+    };
+
+    let mut refs = CategorizedRefs::default();
+    for f in selected_rows {
+        match state.storage.read_bytes(f).await {
+            Ok(bytes) => refs.push(&f.content_type, &bytes),
+            Err(e) => {
+                let _ = state.db.fail_worker_stage(
+                    &cmd.id,
+                    "video",
+                    &format!("Không đọc được file tham chiếu video '{}': {e}", f.filename),
+                );
+                return;
+            }
         }
-        CommandStatus::GeneratingVideo => {
-            run_video_stage(state, client, cmd, files).await;
+    }
+
+    let prompt = cmd
+        .video_prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(cmd.text.as_str());
+
+    let _ = state
+        .db
+        .update_worker_progress(&cmd.id, 18, Some("flow2api"));
+
+    match client
+        .generate_video(
+            prompt,
+            cmd.aspect_ratio.as_deref(),
+            cmd.video_duration,
+            &refs.images,
+        )
+        .await
+    {
+        Ok(media) => {
+            let out_name = format!("video_{}.{}", &cmd.id[..cmd.id.len().min(8)], media.ext);
+            let file_id = format!("{}-{out_name}", &Uuid::new_v4().simple().to_string()[..12]);
+            let key = format!("commands/{}/{file_id}", cmd.id);
+            let size = media.bytes.len() as u64;
+
+            match state
+                .storage
+                .store_bytes(&key, &media.content_type, media.bytes)
+                .await
+            {
+                Ok(external_url) => {
+                    let row = StoredFileRow {
+                        file_id,
+                        command_id: cmd.id.clone(),
+                        filename: out_name,
+                        size,
+                        content_type: media.content_type,
+                        direction: FileDirection::Output,
+                        stage: FileStage::OutputVideo,
+                        round: cmd.image_round,
+                        storage_key: key,
+                        external_url,
+                    };
+                    if let Err(e) = state.db.add_file(&row) {
+                        let _ = state.db.fail_worker_stage(
+                            &cmd.id,
+                            "video",
+                            &format!("Lỗi lưu DB video Flow: {e}"),
+                        );
+                        return;
+                    }
+                    let _ = state.db.finish_video_stage(
+                        &cmd.id,
+                        &format!("Đã tạo xong video bằng Flow ({}).", media.model),
+                        Some(0),
+                        Some(media.gen_ms),
+                        Some("flow2api"),
+                    );
+                }
+                Err(e) => {
+                    let _ = state.db.fail_worker_stage(
+                        &cmd.id,
+                        "video",
+                        &format!("Lỗi đẩy video Flow lên Storage: {e}"),
+                    );
+                }
+            }
         }
-        _ => {}
+        Err(e) => {
+            let _ = state.db.fail_worker_stage(&cmd.id, "video", &e);
+        }
     }
 }
 

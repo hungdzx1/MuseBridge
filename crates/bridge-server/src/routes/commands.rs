@@ -12,8 +12,8 @@ use axum::{
 use muse_shared::{
     ApproveVideoRequest, BatchApproveVideoRequest, ClearHistoryRequest, CommandStatus,
     CommandsListResponse, CreateCommandRequest, ErrorResponse, ExecutionMode, FileDirection,
-    FileStage, RegenerateImagesRequest, SubmitResultRequest, TaskKind, UploadUrlRequest,
-    UploadUrlResponse,
+    FileStage, MediaProvider, RegenerateImagesRequest, SubmitResultRequest, TaskKind,
+    UploadUrlRequest, UploadUrlResponse,
 };
 use serde::Deserialize;
 use std::sync::Arc;
@@ -109,6 +109,8 @@ pub async fn create_command(
         allowed_accounts: &allowed,
         execution_mode,
         task_kind,
+        image_provider: payload.image_provider.unwrap_or(MediaProvider::Muse),
+        video_provider: payload.video_provider.unwrap_or(MediaProvider::Muse),
         image_prompt,
         video_prompt,
         image_count: payload.image_count.unwrap_or(1),
@@ -373,6 +375,7 @@ pub async fn batch_approve_video(
             video_prompt: item.video_prompt,
             video_duration: item.video_duration,
             aspect_ratio: item.aspect_ratio,
+            video_provider: item.video_provider,
         };
         match state.db.approve_video(&item.command_id, &req) {
             Ok(Some((cmd, files))) => {

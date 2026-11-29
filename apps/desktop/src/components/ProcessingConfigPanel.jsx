@@ -17,6 +17,8 @@ import {
 
 export const DEFAULT_PROCESSING_CONFIG = {
   taskKind: 'image_to_video', // 'image_to_video' | 'image_only' | 'video_only'
+  imageProvider: 'muse', // 'muse' | 'flow'
+  videoProvider: 'muse', // 'muse' | 'flow'
   imageCount: 2, // 1..4 images per task in Stage 1
   videoDuration: 5, // 5 | 6 | 8 | 10
   appendToPrompt: false,
@@ -198,9 +200,63 @@ export default function ProcessingConfigPanel({
         </div>
       )}
 
-      {/* Stage 1 Image Count + Aspect Ratio + Video Duration */}
+      {/* Stage 1 Image Count + Provider + Aspect Ratio + Video Duration */}
       <div className="flex flex-col gap-2.5 border-t border-zinc-200 pt-3">
-        <div className="text-xs font-semibold text-zinc-700">Thông số ảnh & video</div>
+        <div className="text-xs font-semibold text-zinc-700">Model & Thông số ảnh / video</div>
+
+        {isMuse2Api && config.taskKind !== 'video_only' && (
+          <div className="grid grid-cols-12 items-center gap-2">
+            <span className="col-span-5 text-xs text-zinc-500 flex items-center gap-1">
+              <ImageIcon className="w-3.5 h-3.5" /> Model Ảnh
+            </span>
+            <div className="col-span-7 grid grid-cols-2 gap-1">
+              {[
+                { id: 'muse', label: 'Muse' },
+                { id: 'flow', label: 'Flow' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => patch({ imageProvider: opt.id })}
+                  className={`py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition ${
+                    (config.imageProvider || 'muse') === opt.id
+                      ? 'bg-zinc-950 text-white border-zinc-950'
+                      : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {isMuse2Api && config.taskKind !== 'image_only' && (
+          <div className="grid grid-cols-12 items-center gap-2">
+            <span className="col-span-5 text-xs text-zinc-500 flex items-center gap-1">
+              <Film className="w-3.5 h-3.5" /> Model Video
+            </span>
+            <div className="col-span-7 grid grid-cols-2 gap-1">
+              {[
+                { id: 'muse', label: 'Muse' },
+                { id: 'flow', label: 'Flow' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => patch({ videoProvider: opt.id })}
+                  className={`py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition ${
+                    (config.videoProvider || 'muse') === opt.id
+                      ? 'bg-zinc-950 text-white border-zinc-950'
+                      : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {isMuse2Api && config.taskKind !== 'video_only' && (
           <div className="grid grid-cols-12 items-center gap-2">

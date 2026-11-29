@@ -254,6 +254,7 @@ export default function LiveMonitorTab({
       videoPrompt: cmd.video_prompt || cmd.text || '',
       duration: cmd.video_duration || 5,
       aspectRatio: cmd.aspect_ratio || '9:16',
+      videoProvider: cmd.video_provider || 'muse',
     };
   };
 
@@ -278,6 +279,7 @@ export default function LiveMonitorTab({
       imagePrompt: cmd.image_prompt || cmd.text || '',
       imageCount: cmd.image_count || 2,
       aspectRatio: cmd.aspect_ratio || '9:16',
+      imageProvider: cmd.image_provider || 'muse',
     };
   };
 
@@ -327,6 +329,7 @@ export default function LiveMonitorTab({
         imagePrompt: (rd.imagePrompt || cmd.image_prompt || cmd.text || '').trim(),
         imageCount: Number(rd.imageCount) || cmd.image_count || 2,
         aspectRatio: rd.aspectRatio || cmd.aspect_ratio || '9:16',
+        imageProvider: rd.imageProvider || cmd.image_provider || 'muse',
       });
       onToast?.(
         `Task #${cmd.id}: Đang tạo thêm lượt ảnh mới (giữ nguyên ảnh cũ để so sánh)!`,
@@ -358,9 +361,10 @@ export default function LiveMonitorTab({
         videoPrompt: draft.videoPrompt.trim(),
         videoDuration: Number(draft.duration) || 5,
         aspectRatio: draft.aspectRatio || cmd.aspect_ratio || '9:16',
+        videoProvider: draft.videoProvider || cmd.video_provider || 'muse',
       });
       onToast?.(
-        `Task #${cmd.id}: Đã duyệt ${draft.selectedIds.length} ảnh & bắt đầu tạo Video!`,
+        `Task #${cmd.id}: Đã duyệt ${draft.selectedIds.length} ảnh & bắt đầu tạo Video (${(draft.videoProvider || cmd.video_provider || 'muse').toUpperCase()})!`,
         'success'
       );
       await onRefresh?.();
@@ -382,6 +386,7 @@ export default function LiveMonitorTab({
           video_prompt: draft.videoPrompt.trim() || cmd.text,
           video_duration: Number(draft.duration) || 5,
           aspect_ratio: draft.aspectRatio || cmd.aspect_ratio || '9:16',
+          video_provider: draft.videoProvider || cmd.video_provider || 'muse',
         };
       })
       .filter((it) => it.selected_file_ids.length > 0);
@@ -1094,8 +1099,29 @@ export default function LiveMonitorTab({
                     />
                   </div>
 
-                  {/* Duration + Aspect Ratio + Approve Button */}
-                  <div className="grid grid-cols-2 gap-1.5">
+                  {/* Provider + Duration + Aspect Ratio + Approve Button */}
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1 bg-zinc-100 p-0.5 rounded-lg border border-zinc-200">
+                      {[
+                        { id: 'muse', label: 'Muse' },
+                        { id: 'flow', label: 'Flow' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            patchReviewDraft(activeCmd, { videoProvider: opt.id })
+                          }
+                          className={`py-1 rounded-md text-[11px] font-bold cursor-pointer transition ${
+                            (activeReviewDraft?.videoProvider || 'muse') === opt.id
+                              ? 'bg-zinc-950 text-white'
+                              : 'text-zinc-600 hover:text-zinc-950'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                     <select
                       value={activeReviewDraft?.duration || 5}
                       onChange={(e) =>

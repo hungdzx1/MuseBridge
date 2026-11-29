@@ -1,15 +1,15 @@
 use chrono::{DateTime, Duration, Utc};
 use muse_shared::{
     ApproveVideoRequest, BridgeControlState, CommandFile, CommandRecord, CommandStatus,
-    ExecutionMode, FileDirection, FileStage, RegenerateImagesRequest, RuntimeBridgeSettings,
-    TaskKind, UpdateRuntimeBridgeSettings,
+    ExecutionMode, FileDirection, FileStage, MediaProvider, RegenerateImagesRequest,
+    RuntimeBridgeSettings, TaskKind, UpdateRuntimeBridgeSettings,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-const COMMAND_SELECT_COLS: &str = "id, text, source, batch_id, allowed_accounts, claimed_by, status, result, created_at, updated_at, claimed_at, execution_mode, task_kind, image_prompt, video_prompt, image_count, aspect_ratio, video_duration, selected_video_refs, progress, image_round, queue_ms, gen_ms, error_detail, failed_stage";
+const COMMAND_SELECT_COLS: &str = "id, text, source, batch_id, allowed_accounts, claimed_by, status, result, created_at, updated_at, claimed_at, execution_mode, task_kind, image_prompt, video_prompt, image_count, aspect_ratio, video_duration, selected_video_refs, progress, image_round, queue_ms, gen_ms, error_detail, failed_stage, image_provider, video_provider";
 
 #[derive(Debug, Clone)]
 pub struct StoredFileRow {
@@ -34,6 +34,8 @@ pub struct NewCommandParams<'a> {
     pub allowed_accounts: &'a [String],
     pub execution_mode: ExecutionMode,
     pub task_kind: TaskKind,
+    pub image_provider: MediaProvider,
+    pub video_provider: MediaProvider,
     pub image_prompt: Option<&'a str>,
     pub video_prompt: Option<&'a str>,
     pub image_count: u32,
@@ -47,6 +49,10 @@ pub struct RuntimeSecrets {
     pub execution_mode: ExecutionMode,
     pub muse2api_url: String,
     pub muse2api_key: String,
+    pub flow2api_url: String,
+    pub flow2api_key: String,
+    pub flow2api_admin_user: String,
+    pub flow2api_admin_pass: String,
     pub worker_concurrency: u32,
 }
 
@@ -94,7 +100,9 @@ impl Database {
                 queue_ms INTEGER,
                 gen_ms INTEGER,
                 error_detail TEXT,
-                failed_stage TEXT
+                failed_stage TEXT,
+                image_provider TEXT NOT NULL DEFAULT 'muse',
+                video_provider TEXT NOT NULL DEFAULT 'muse'
             );
 
             CREATE INDEX IF NOT EXISTS idx_commands_status_created
@@ -131,6 +139,10 @@ impl Database {
                 execution_mode TEXT,
                 muse2api_url TEXT,
                 muse2api_key TEXT,
+                flow2api_url TEXT,
+                flow2api_key TEXT,
+                flow2api_admin_user TEXT,
+                flow2api_admin_pass TEXT,
                 worker_concurrency INTEGER,
                 updated_at TEXT NOT NULL
             );
@@ -163,8 +175,14 @@ impl Database {
             "ALTER TABLE commands ADD COLUMN gen_ms INTEGER",
             "ALTER TABLE commands ADD COLUMN error_detail TEXT",
             "ALTER TABLE commands ADD COLUMN failed_stage TEXT",
+            "ALTER TABLE commands ADD COLUMN image_provider TEXT NOT NULL DEFAULT 'muse'",
+            "ALTER TABLE commands ADD COLUMN video_provider TEXT NOT NULL DEFAULT 'muse'",
             "ALTER TABLE command_files ADD COLUMN stage TEXT NOT NULL DEFAULT 'input'",
             "ALTER TABLE command_files ADD COLUMN round INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE runtime_settings ADD COLUMN flow2api_url TEXT",
+            "ALTER TABLE runtime_settings ADD COLUMN flow2api_key TEXT",
+            "ALTER TABLE runtime_settings ADD COLUMN flow2api_admin_user TEXT",
+            "ALTER TABLE runtime_settings ADD COLUMN flow2api_admin_pass TEXT",
         ];
         for sql in alter_statements {
             let _ = conn.execute(sql, []);
@@ -216,12 +234,14 @@ impl Database {
                 id, text, source, batch_id, allowed_accounts, claimed_by, status, result,
                 created_at, updated_at, claimed_at, execution_mode, task_kind,
                 image_prompt, video_prompt, image_count, aspect_ratio, video_duration,
-                selected_video_refs, progress, image_round, queue_ms, gen_ms, error_detail, failed_stage
+                selected_video_refs, progress, image_round, queue_ms, gen_ms, error_detail, failed_stage,
+                image_provider, video_provider
              ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, NULL, ?6, NULL,
                 ?7, ?7, NULL, ?8, ?9,
                 ?10, ?11, ?12, ?13, ?14,
-                '[]', 0, ?15, NULL, NULL, NULL, NULL
+                '[]', 0, ?15, NULL, NULL, NULL, NULL,
+                ?16, ?17
              )",
             params![
                 p.id,
@@ -239,6 +259,8 @@ impl Database {
                 p.aspect_ratio,
                 p.video_duration.map(|v| v as i64),
                 image_round as i64,
+                p.image_provider.as_str(),
+                p.video_provider.as_str(),
             ],
         )
         .map_err(|e| format!("DB insert command failed: {e}"))?;
@@ -258,6 +280,8 @@ impl Database {
             claimed_at: None,
             execution_mode: p.execution_mode,
             task_kind: p.task_kind,
+            image_provider: p.image_provider,
+            video_provider: p.video_provider,
             image_prompt: p.image_prompt.map(str::to_string),
             video_prompt: p.video_prompt.map(str::to_string),
             image_count,
@@ -592,17 +616,30 @@ impl Database {
             .lock()
             .map_err(|e| StageActionError::Internal(e.to_string()))?;
 
-        let existing: Option<(String, String, Option<String>, i64, Option<String>, i64)> = conn
+        let existing: Option<(String, String, Option<String>, i64, Option<String>, i64, String)> = conn
             .query_row(
-                "SELECT status, text, image_prompt, image_count, aspect_ratio, image_round
+                "SELECT status, text, image_prompt, image_count, aspect_ratio, image_round, image_provider
                  FROM commands WHERE id = ?1",
                 params![id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get::<_, Option<String>>(6)?
+                            .unwrap_or_else(|| "muse".to_string()),
+                    ))
+                },
             )
             .optional()
             .map_err(|e| StageActionError::Internal(e.to_string()))?;
 
-        let Some((status, text, cur_img_prompt, cur_count, cur_ratio, cur_round)) = existing else {
+        let Some((status, text, cur_img_prompt, cur_count, cur_ratio, cur_round, cur_provider)) =
+            existing
+        else {
             return Ok(None);
         };
 
@@ -632,6 +669,11 @@ impl Database {
             .map(str::to_string)
             .or(cur_ratio);
 
+        let next_provider = req
+            .image_provider
+            .map(|p| p.as_str().to_string())
+            .unwrap_or(cur_provider);
+
         let next_round = cur_round.max(0) + 1;
 
         conn.execute(
@@ -642,12 +684,21 @@ impl Database {
                  image_count = ?2,
                  aspect_ratio = ?3,
                  image_round = ?4,
+                 image_provider = ?5,
                  progress = 0,
                  error_detail = NULL,
                  failed_stage = NULL,
-                 updated_at = ?5
-             WHERE id = ?6",
-            params![next_prompt, next_count, next_ratio, next_round, now, id],
+                 updated_at = ?6
+             WHERE id = ?7",
+            params![
+                next_prompt,
+                next_count,
+                next_ratio,
+                next_round,
+                next_provider,
+                now,
+                id
+            ],
         )
         .map_err(|e| StageActionError::Internal(e.to_string()))?;
 
@@ -674,16 +725,26 @@ impl Database {
             .lock()
             .map_err(|e| StageActionError::Internal(e.to_string()))?;
 
-        let existing: Option<(String, Option<String>, Option<i64>, Option<String>)> = conn
+        let existing: Option<(String, Option<String>, Option<i64>, Option<String>, String)> = conn
             .query_row(
-                "SELECT status, video_prompt, video_duration, aspect_ratio FROM commands WHERE id = ?1",
+                "SELECT status, video_prompt, video_duration, aspect_ratio, video_provider FROM commands WHERE id = ?1",
                 params![id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get::<_, Option<String>>(4)?
+                            .unwrap_or_else(|| "muse".to_string()),
+                    ))
+                },
             )
             .optional()
             .map_err(|e| StageActionError::Internal(e.to_string()))?;
 
-        let Some((status, cur_video_prompt, cur_duration, cur_ratio)) = existing else {
+        let Some((status, cur_video_prompt, cur_duration, cur_ratio, cur_video_provider)) = existing
+        else {
             return Ok(None);
         };
 
@@ -745,6 +806,11 @@ impl Database {
             .map(str::to_string)
             .or(cur_ratio);
 
+        let next_video_provider = req
+            .video_provider
+            .map(|p| p.as_str().to_string())
+            .unwrap_or(cur_video_provider);
+
         let refs_json = serde_json::to_string(&deduped).unwrap_or_else(|_| "[]".to_string());
 
         conn.execute(
@@ -755,12 +821,21 @@ impl Database {
                  video_prompt = ?2,
                  video_duration = ?3,
                  aspect_ratio = ?4,
+                 video_provider = ?5,
                  progress = 0,
                  error_detail = NULL,
                  failed_stage = NULL,
-                 updated_at = ?5
-             WHERE id = ?6",
-            params![refs_json, next_video_prompt, next_duration, next_ratio, now, id],
+                 updated_at = ?6
+             WHERE id = ?7",
+            params![
+                refs_json,
+                next_video_prompt,
+                next_duration,
+                next_ratio,
+                next_video_provider,
+                now,
+                id
+            ],
         )
         .map_err(|e| StageActionError::Internal(e.to_string()))?;
 
@@ -1083,17 +1158,47 @@ impl Database {
         let Ok(conn) = self.conn.lock() else {
             return defaults.clone();
         };
-        let row: Option<(Option<String>, Option<String>, Option<String>, Option<i64>)> = conn
+        let row: Option<(
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )> = conn
             .query_row(
-                "SELECT execution_mode, muse2api_url, muse2api_key, worker_concurrency FROM runtime_settings WHERE id = 1",
+                "SELECT execution_mode, muse2api_url, muse2api_key, worker_concurrency, flow2api_url, flow2api_key, flow2api_admin_user, flow2api_admin_pass FROM runtime_settings WHERE id = 1",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                    ))
+                },
             )
             .optional()
             .ok()
             .flatten();
 
-        let Some((mode_s, url_s, key_s, conc)) = row else {
+        let Some((
+            mode_s,
+            url_s,
+            key_s,
+            conc,
+            flow_url_s,
+            flow_key_s,
+            flow_user_s,
+            flow_pass_s,
+        )) = row
+        else {
             return defaults.clone();
         };
 
@@ -1109,6 +1214,20 @@ impl Database {
             muse2api_key: key_s
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| defaults.muse2api_key.clone()),
+            flow2api_url: flow_url_s
+                .map(|s| s.trim().trim_end_matches('/').to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| defaults.flow2api_url.clone()),
+            flow2api_key: flow_key_s
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| defaults.flow2api_key.clone()),
+            flow2api_admin_user: flow_user_s
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| defaults.flow2api_admin_user.clone()),
+            flow2api_admin_pass: flow_pass_s
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| defaults.flow2api_admin_pass.clone()),
             worker_concurrency: conc
                 .map(|v| (v as u32).clamp(1, 16))
                 .unwrap_or(defaults.worker_concurrency),
@@ -1122,6 +1241,10 @@ impl Database {
             muse2api_url: sec.muse2api_url,
             muse2api_key_set: !sec.muse2api_key.trim().is_empty(),
             worker_concurrency: sec.worker_concurrency,
+            flow2api_url: sec.flow2api_url,
+            flow2api_key_set: !sec.flow2api_key.trim().is_empty(),
+            flow2api_admin_user: sec.flow2api_admin_user,
+            flow2api_admin_pass_set: !sec.flow2api_admin_pass.trim().is_empty(),
         }
     }
 
@@ -1145,6 +1268,33 @@ impl Database {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .unwrap_or(cur.muse2api_key);
+        let next_flow_url = patch
+            .flow2api_url
+            .as_deref()
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(cur.flow2api_url);
+        let next_flow_key = patch
+            .flow2api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or(cur.flow2api_key);
+        let next_flow_user = patch
+            .flow2api_admin_user
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or(cur.flow2api_admin_user);
+        let next_flow_pass = patch
+            .flow2api_admin_pass
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or(cur.flow2api_admin_pass);
         let next_conc = patch
             .worker_concurrency
             .map(|v| v.clamp(1, 16))
@@ -1153,15 +1303,29 @@ impl Database {
         let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
-            "INSERT INTO runtime_settings (id, execution_mode, muse2api_url, muse2api_key, worker_concurrency, updated_at)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO runtime_settings (id, execution_mode, muse2api_url, muse2api_key, flow2api_url, flow2api_key, flow2api_admin_user, flow2api_admin_pass, worker_concurrency, updated_at)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(id) DO UPDATE SET
                 execution_mode = excluded.execution_mode,
                 muse2api_url = excluded.muse2api_url,
                 muse2api_key = excluded.muse2api_key,
+                flow2api_url = excluded.flow2api_url,
+                flow2api_key = excluded.flow2api_key,
+                flow2api_admin_user = excluded.flow2api_admin_user,
+                flow2api_admin_pass = excluded.flow2api_admin_pass,
                 worker_concurrency = excluded.worker_concurrency,
                 updated_at = excluded.updated_at",
-            params![next_mode.as_str(), next_url, next_key, next_conc as i64, now],
+            params![
+                next_mode.as_str(),
+                next_url,
+                next_key,
+                next_flow_url,
+                next_flow_key,
+                next_flow_user,
+                next_flow_pass,
+                next_conc as i64,
+                now
+            ],
         )
         .map_err(|e| e.to_string())?;
         drop(conn);
@@ -1256,6 +1420,8 @@ fn row_to_command(r: &rusqlite::Row) -> rusqlite::Result<CommandRecord> {
     let kind_str: String = r.get(12)?;
     let selected_json: String = r.get(18)?;
     let selected_video_refs: Vec<String> = serde_json::from_str(&selected_json).unwrap_or_default();
+    let img_prov_str: Option<String> = r.get(25).ok().flatten();
+    let vid_prov_str: Option<String> = r.get(26).ok().flatten();
 
     Ok(CommandRecord {
         id: r.get(0)?,
@@ -1272,6 +1438,14 @@ fn row_to_command(r: &rusqlite::Row) -> rusqlite::Result<CommandRecord> {
         claimed_at: r.get(10)?,
         execution_mode: ExecutionMode::from_str(&mode_str).unwrap_or(ExecutionMode::AgentPoll),
         task_kind: TaskKind::from_str(&kind_str).unwrap_or(TaskKind::LegacyPoll),
+        image_provider: img_prov_str
+            .as_deref()
+            .and_then(MediaProvider::from_str)
+            .unwrap_or(MediaProvider::Muse),
+        video_provider: vid_prov_str
+            .as_deref()
+            .and_then(MediaProvider::from_str)
+            .unwrap_or(MediaProvider::Muse),
         image_prompt: r.get(13)?,
         video_prompt: r.get(14)?,
         image_count: r.get::<_, i64>(15)?.clamp(1, 4) as u32,

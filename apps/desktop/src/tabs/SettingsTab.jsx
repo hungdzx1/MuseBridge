@@ -23,17 +23,25 @@ export default function SettingsTab({
   const [testing, setTesting] = useState(false);
   const [bootstrapMd, setBootstrapMd] = useState('');
 
-  // Server-side Runtime settings (muse2api vs agent_poll + external URL)
+  // Server-side Runtime settings (muse2api / flow2api vs agent_poll + external URL)
   const [rtForm, setRtForm] = useState({
     execution_mode: runtimeSettings?.execution_mode || 'muse2api',
     muse2api_url: runtimeSettings?.muse2api_url || 'http://muse2api:18610',
     muse2api_key: '',
     muse2api_key_set: runtimeSettings?.muse2api_key_set || false,
+    flow2api_url: runtimeSettings?.flow2api_url || 'http://flow2api:8000',
+    flow2api_key: '',
+    flow2api_key_set: runtimeSettings?.flow2api_key_set || false,
+    flow2api_admin_user: runtimeSettings?.flow2api_admin_user || 'admin',
+    flow2api_admin_pass: '',
+    flow2api_admin_pass_set: runtimeSettings?.flow2api_admin_pass_set || false,
     worker_concurrency: runtimeSettings?.worker_concurrency || 2,
   });
   const [savingRt, setSavingRt] = useState(false);
   const [m2aHealth, setM2aHealth] = useState(null);
   const [testingM2a, setTestingM2a] = useState(false);
+  const [flowHealth, setFlowHealth] = useState(null);
+  const [testingFlow, setTestingFlow] = useState(false);
   const [queueTimeout, setQueueTimeout] = useState(3600);
   const [maxConcurrency, setMaxConcurrency] = useState(2);
   const [perAccountConcurrency, setPerAccountConcurrency] = useState(2);
@@ -50,6 +58,10 @@ export default function SettingsTab({
         execution_mode: runtimeSettings.execution_mode || 'muse2api',
         muse2api_url: runtimeSettings.muse2api_url || prev.muse2api_url,
         muse2api_key_set: Boolean(runtimeSettings.muse2api_key_set),
+        flow2api_url: runtimeSettings.flow2api_url || prev.flow2api_url,
+        flow2api_key_set: Boolean(runtimeSettings.flow2api_key_set),
+        flow2api_admin_user: runtimeSettings.flow2api_admin_user || prev.flow2api_admin_user,
+        flow2api_admin_pass_set: Boolean(runtimeSettings.flow2api_admin_pass_set),
         worker_concurrency: runtimeSettings.worker_concurrency || 2,
       }));
     }
@@ -89,13 +101,29 @@ export default function SettingsTab({
       const payload = {
         execution_mode: rtForm.execution_mode,
         muse2api_url: rtForm.muse2api_url.trim(),
+        flow2api_url: rtForm.flow2api_url.trim(),
+        flow2api_admin_user: rtForm.flow2api_admin_user.trim(),
         worker_concurrency: Number(rtForm.worker_concurrency) || 2,
       };
       if (rtForm.muse2api_key.trim()) {
         payload.muse2api_key = rtForm.muse2api_key.trim();
       }
+      if (rtForm.flow2api_key.trim()) {
+        payload.flow2api_key = rtForm.flow2api_key.trim();
+      }
+      if (rtForm.flow2api_admin_pass.trim()) {
+        payload.flow2api_admin_pass = rtForm.flow2api_admin_pass.trim();
+      }
       const updated = await api.updateRuntimeSettings(payload);
-      setRtForm((prev) => ({ ...prev, muse2api_key: '', muse2api_key_set: updated.muse2api_key_set }));
+      setRtForm((prev) => ({
+        ...prev,
+        muse2api_key: '',
+        muse2api_key_set: updated.muse2api_key_set,
+        flow2api_key: '',
+        flow2api_key_set: updated.flow2api_key_set,
+        flow2api_admin_pass: '',
+        flow2api_admin_pass_set: updated.flow2api_admin_pass_set,
+      }));
       onRuntimeSaved?.(updated);
       onToast?.('Đã cập nhật cấu hình thực thi trên Bridge Server!', 'success');
     } catch (err) {
@@ -121,6 +149,25 @@ export default function SettingsTab({
       onToast?.(String(err), 'error');
     } finally {
       setTestingM2a(false);
+    }
+  };
+
+  const handleTestFlow2Api = async () => {
+    setTestingFlow(true);
+    setFlowHealth(null);
+    try {
+      const res = await api.flow2apiRequest('GET', 'health');
+      setFlowHealth(res);
+      if (res?.ok) {
+        onToast?.('Kết nối tới flow2api thành công!', 'success');
+      } else {
+        onToast?.(res?.error || 'flow2api chưa phản hồi', 'warn');
+      }
+    } catch (err) {
+      setFlowHealth({ ok: false, error: String(err) });
+      onToast?.(String(err), 'error');
+    } finally {
+      setTestingFlow(false);
     }
   };
 
@@ -278,6 +325,108 @@ export default function SettingsTab({
               className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs font-mono outline-none"
             />
           </div>
+        </div>
+
+        {/* FLOW2API SERVER CONFIG */}
+        <div className="border-t border-zinc-200 pt-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-extrabold text-zinc-950">
+              Kết nối `flow2api` (Google Flow · Railway / Docker)
+            </div>
+            <button
+              type="button"
+              onClick={handleTestFlow2Api}
+              disabled={testingFlow}
+              className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              {testingFlow ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Wifi className="w-3.5 h-3.5" />
+              )}
+              Test flow2api
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-zinc-900 block mb-1">
+                URL `flow2api` (Railway / Docker / VPS)
+              </label>
+              <input
+                type="text"
+                value={rtForm.flow2api_url}
+                onChange={(e) => setRtForm({ ...rtForm, flow2api_url: e.target.value })}
+                placeholder="http://flow2api:8000 hoặc https://flow2api-xxx.up.railway.app"
+                className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs font-mono outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-zinc-900 block mb-1">
+                FLOW2API_KEY {rtForm.flow2api_key_set ? '(Đã lưu · để trống nếu giữ nguyên)' : ''}
+              </label>
+              <input
+                type="password"
+                value={rtForm.flow2api_key}
+                onChange={(e) => setRtForm({ ...rtForm, flow2api_key: e.target.value })}
+                placeholder={rtForm.flow2api_key_set ? '•••••••• (giữ nguyên)' : 'Mặc định: han1234'}
+                className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs font-mono outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-zinc-900 block mb-1">
+                Admin Username `flow2api`
+              </label>
+              <input
+                type="text"
+                value={rtForm.flow2api_admin_user}
+                onChange={(e) => setRtForm({ ...rtForm, flow2api_admin_user: e.target.value })}
+                placeholder="admin"
+                className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs font-mono outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-zinc-900 block mb-1">
+                Admin Password `flow2api`{' '}
+                {rtForm.flow2api_admin_pass_set ? '(Đã lưu · để trống nếu giữ nguyên)' : ''}
+              </label>
+              <input
+                type="password"
+                value={rtForm.flow2api_admin_pass}
+                onChange={(e) => setRtForm({ ...rtForm, flow2api_admin_pass: e.target.value })}
+                placeholder={
+                  rtForm.flow2api_admin_pass_set ? '•••••••• (giữ nguyên)' : 'Mặc định: admin'
+                }
+                className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs font-mono outline-none"
+              />
+            </div>
+          </div>
+
+          {flowHealth && (
+            <div
+              className={`rounded-xl px-3 py-2 text-xs font-medium flex items-center gap-2 border ${
+                flowHealth.ok
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-rose-50 text-rose-800 border-rose-200'
+              }`}
+            >
+              {flowHealth.ok ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              )}
+              <span className="truncate">
+                {flowHealth.ok
+                  ? `Kết nối OK (${flowHealth.flow2api_url}) · Active tokens: ${
+                      flowHealth.status?.has_active_tokens ? 'Có' : 'Chưa có'
+                    }`
+                  : flowHealth.error}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Visual Live Concurrency & Queue Panel (applies immediately without restart) */}

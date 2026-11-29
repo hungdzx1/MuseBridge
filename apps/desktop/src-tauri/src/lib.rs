@@ -9,7 +9,7 @@ use bridge_client::{BatchInputItem, BatchSubmitSummary};
 use config::DesktopSettings;
 use muse_shared::{
     ApproveVideoRequest, BatchApproveVideoItem, BridgeControlState, CommandRecord, HealthResponse,
-    RegenerateImagesRequest, RuntimeBridgeSettings, UpdateRuntimeBridgeSettings,
+    MediaProvider, RegenerateImagesRequest, RuntimeBridgeSettings, UpdateRuntimeBridgeSettings,
 };
 use onboarding::WakeAccountResult;
 use prompts::{CreatePromptPayload, SavedPrompt};
@@ -59,6 +59,7 @@ async fn regenerate_task_images(
     image_prompt: Option<String>,
     image_count: Option<u32>,
     aspect_ratio: Option<String>,
+    image_provider: Option<MediaProvider>,
 ) -> Result<CommandRecord, String> {
     bridge_client::regenerate_task_images(
         &app,
@@ -67,6 +68,7 @@ async fn regenerate_task_images(
             image_prompt,
             image_count,
             aspect_ratio,
+            image_provider,
         },
     )
     .await
@@ -80,6 +82,7 @@ async fn approve_task_video(
     video_prompt: Option<String>,
     video_duration: Option<u32>,
     aspect_ratio: Option<String>,
+    video_provider: Option<MediaProvider>,
 ) -> Result<CommandRecord, String> {
     bridge_client::approve_task_video(
         &app,
@@ -89,6 +92,7 @@ async fn approve_task_video(
             video_prompt,
             video_duration,
             aspect_ratio,
+            video_provider,
         },
     )
     .await
@@ -147,6 +151,16 @@ async fn muse2api_request(
     body: Option<Value>,
 ) -> Result<Value, String> {
     bridge_client::muse2api_request(&app, &method, &path, body).await
+}
+
+#[tauri::command]
+async fn flow2api_request(
+    app: AppHandle,
+    method: String,
+    path: String,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    bridge_client::flow2api_request(&app, &method, &path, body).await
 }
 
 #[tauri::command]
@@ -304,6 +318,7 @@ pub fn run() {
             get_runtime_settings,
             update_runtime_settings,
             muse2api_request,
+            flow2api_request,
             download_muse2api_extension,
             download_output,
             list_accounts,

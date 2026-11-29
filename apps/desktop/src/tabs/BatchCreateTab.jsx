@@ -393,6 +393,8 @@ export default function BatchCreateTab({
         allowed_accounts: selectedAccounts,
         execution_mode: isMuse2Api ? 'muse2api' : 'agent_poll',
         task_kind: taskKind,
+        image_provider: config.imageProvider || 'muse',
+        video_provider: config.videoProvider || 'muse',
         image_prompt: it.finalImagePrompt,
         video_prompt: it.finalVideoPrompt,
         image_count: Number(config.imageCount) || 2,

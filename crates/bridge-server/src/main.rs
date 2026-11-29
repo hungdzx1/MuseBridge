@@ -1,6 +1,7 @@
 mod auth;
 mod config;
 mod db;
+mod flow2api_client;
 mod muse2api_client;
 mod routes;
 mod storage;
@@ -33,6 +34,10 @@ impl AppState {
             execution_mode: self.config.execution_mode,
             muse2api_url: self.config.muse2api_url.clone(),
             muse2api_key: self.config.muse2api_key.clone(),
+            flow2api_url: self.config.flow2api_url.clone(),
+            flow2api_key: self.config.flow2api_key.clone(),
+            flow2api_admin_user: self.config.flow2api_admin_user.clone(),
+            flow2api_admin_pass: self.config.flow2api_admin_pass.clone(),
             worker_concurrency: self.config.worker_concurrency,
         }
     }
@@ -157,6 +162,42 @@ async fn main() {
         .route(
             "/muse2api/accounts/{aid}/proxy/test",
             post(routes::muse2api_proxy::test_account_proxy),
+        )
+        // Authenticated proxy to flow2api admin endpoints
+        .route("/flow2api/health", get(routes::flow2api_proxy::health))
+        .route("/flow2api/stats", get(routes::flow2api_proxy::stats))
+        .route(
+            "/flow2api/tokens",
+            get(routes::flow2api_proxy::list_tokens).post(routes::flow2api_proxy::add_token),
+        )
+        .route(
+            "/flow2api/tokens/import",
+            post(routes::flow2api_proxy::import_tokens),
+        )
+        .route(
+            "/flow2api/tokens/{tid}",
+            delete(routes::flow2api_proxy::delete_token),
+        )
+        .route(
+            "/flow2api/tokens/{tid}/enable",
+            post(routes::flow2api_proxy::enable_token),
+        )
+        .route(
+            "/flow2api/tokens/{tid}/disable",
+            post(routes::flow2api_proxy::disable_token),
+        )
+        .route(
+            "/flow2api/tokens/{tid}/refresh-credits",
+            post(routes::flow2api_proxy::refresh_credits),
+        )
+        .route(
+            "/flow2api/tokens/{tid}/refresh-at",
+            post(routes::flow2api_proxy::refresh_at),
+        )
+        .route(
+            "/flow2api/captcha/config",
+            get(routes::flow2api_proxy::get_captcha_config)
+                .post(routes::flow2api_proxy::update_captcha_config),
         )
         .route(
             "/muse2api/accounts/{aid}/keepalive",

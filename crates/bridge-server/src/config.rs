@@ -34,6 +34,10 @@ pub struct AppConfig {
     pub execution_mode: ExecutionMode,
     pub muse2api_url: String,
     pub muse2api_key: String,
+    pub flow2api_url: String,
+    pub flow2api_key: String,
+    pub flow2api_admin_user: String,
+    pub flow2api_admin_pass: String,
     pub worker_concurrency: u32,
 }
 
@@ -89,6 +93,18 @@ impl AppConfig {
 
         let muse2api_key = env::var("MUSE2API_KEY").unwrap_or_default();
 
+        let flow2api_url = env::var("FLOW2API_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8000".to_string())
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
+
+        let flow2api_key = env::var("FLOW2API_KEY").unwrap_or_else(|_| "han1234".to_string());
+        let flow2api_admin_user =
+            env::var("FLOW2API_ADMIN_USER").unwrap_or_else(|_| "admin".to_string());
+        let flow2api_admin_pass =
+            env::var("FLOW2API_ADMIN_PASS").unwrap_or_else(|_| "admin".to_string());
+
         let worker_concurrency = env::var("WORKER_CONCURRENCY")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
@@ -139,6 +155,10 @@ impl AppConfig {
             execution_mode,
             muse2api_url,
             muse2api_key,
+            flow2api_url,
+            flow2api_key,
+            flow2api_admin_user,
+            flow2api_admin_pass,
             worker_concurrency,
         }
     }

@@ -15,20 +15,29 @@ export const api = {
     invoke('download_output', { downloadUrl, filename }),
 
   // 2-stage workflow & history cleanup
-  regenerateTaskImages: ({ commandId, imagePrompt, imageCount, aspectRatio }) =>
+  regenerateTaskImages: ({ commandId, imagePrompt, imageCount, aspectRatio, imageProvider }) =>
     invoke('regenerate_task_images', {
       commandId,
       imagePrompt: imagePrompt ?? null,
       imageCount: imageCount ?? null,
       aspectRatio: aspectRatio ?? null,
+      imageProvider: imageProvider ?? null,
     }),
-  approveTaskVideo: ({ commandId, selectedFileIds, videoPrompt, videoDuration, aspectRatio }) =>
+  approveTaskVideo: ({
+    commandId,
+    selectedFileIds,
+    videoPrompt,
+    videoDuration,
+    aspectRatio,
+    videoProvider,
+  }) =>
     invoke('approve_task_video', {
       commandId,
       selectedFileIds,
       videoPrompt: videoPrompt ?? null,
       videoDuration: videoDuration ?? null,
       aspectRatio: aspectRatio ?? null,
+      videoProvider: videoProvider ?? null,
     }),
   batchApproveTaskVideos: (items) => invoke('batch_approve_task_videos', { items }),
   retryTask: (commandId) => invoke('retry_task', { commandId }),
@@ -37,11 +46,13 @@ export const api = {
   clearTaskHistory: (statuses = ['done', 'failed']) =>
     invoke('clear_task_history', { statuses }),
 
-  // Runtime execution mode & muse2api proxy
+  // Runtime execution mode & muse2api / flow2api proxy
   getRuntimeSettings: () => invoke('get_runtime_settings'),
   updateRuntimeSettings: (payload) => invoke('update_runtime_settings', { payload }),
   muse2apiRequest: (method, path, body = null) =>
     invoke('muse2api_request', { method, path, body }),
+  flow2apiRequest: (method, path, body = null) =>
+    invoke('flow2api_request', { method, path, body }),
   downloadMuse2ApiExtension: () => invoke('download_muse2api_extension'),
 
   // Legacy local accounts (Agent Poll fallback)

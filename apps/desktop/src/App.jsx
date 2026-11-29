@@ -16,17 +16,20 @@ import {
   Eye,
   Sun,
   Moon,
+  Sparkles,
 } from 'lucide-react';
 import { api } from './api.js';
 import BatchCreateTab from './tabs/BatchCreateTab.jsx';
 import LiveMonitorTab from './tabs/LiveMonitorTab.jsx';
 import AccountsTab from './tabs/AccountsTab.jsx';
+import FlowAccountsTab from './tabs/FlowAccountsTab.jsx';
 import SettingsTab from './tabs/SettingsTab.jsx';
 
 const TABS = [
   { id: 'batch', label: 'Tạo Hàng Loạt', icon: Layers },
   { id: 'monitor', label: 'Duyệt Ảnh & Lịch Sử', icon: Clock },
-  { id: 'accounts', label: 'Tài Khoản & Proxy', icon: Users },
+  { id: 'accounts', label: 'Tài Khoản Muse', icon: Users },
+  { id: 'flow', label: 'Tài Khoản Flow', icon: Sparkles },
   { id: 'settings', label: 'Cài Đặt Bridge', icon: Settings },
 ];
 
@@ -43,6 +46,10 @@ export default function App() {
     execution_mode: 'muse2api',
     muse2api_url: 'http://muse2api:18610',
     muse2api_key_set: false,
+    flow2api_url: 'http://flow2api:8000',
+    flow2api_key_set: false,
+    flow2api_admin_user: 'admin',
+    flow2api_admin_pass_set: false,
     worker_concurrency: 2,
   });
   const [bridgeOnline, setBridgeOnline] = useState(false);
@@ -432,6 +439,13 @@ export default function App() {
               settings={settings}
               executionMode={runtimeSettings.execution_mode}
               onRefresh={refreshAccounts}
+              onToast={showToast}
+            />
+          )}
+
+          {activeTab === 'flow' && (
+            <FlowAccountsTab
+              runtimeSettings={runtimeSettings}
               onToast={showToast}
             />
           )}

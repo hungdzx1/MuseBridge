@@ -2,8 +2,9 @@ use crate::config::load_settings;
 use muse_shared::{
     ApproveVideoRequest, BatchApproveVideoItem, BatchApproveVideoRequest, BridgeControlState,
     ClearHistoryRequest, CommandRecord, CommandsListResponse, CreateCommandRequest, ExecutionMode,
-    FileDirection, FileStage, HealthResponse, RegenerateImagesRequest, RuntimeBridgeSettings,
-    TaskKind, UpdateRuntimeBridgeSettings, UploadUrlRequest, UploadUrlResponse,
+    FileDirection, FileStage, HealthResponse, MediaProvider, RegenerateImagesRequest,
+    RuntimeBridgeSettings, TaskKind, UpdateRuntimeBridgeSettings, UploadUrlRequest,
+    UploadUrlResponse,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -36,6 +37,10 @@ pub struct BatchInputItem {
     pub execution_mode: Option<ExecutionMode>,
     #[serde(default)]
     pub task_kind: Option<TaskKind>,
+    #[serde(default)]
+    pub image_provider: Option<MediaProvider>,
+    #[serde(default)]
+    pub video_provider: Option<MediaProvider>,
     #[serde(default)]
     pub image_prompt: Option<String>,
     #[serde(default)]
@@ -251,6 +256,8 @@ async fn submit_single_item(
         allowed_accounts: item.allowed_accounts.clone(),
         execution_mode: item.execution_mode,
         task_kind: item.task_kind,
+        image_provider: item.image_provider,
+        video_provider: item.video_provider,
         image_prompt: item.image_prompt.clone(),
         video_prompt: item.video_prompt.clone(),
         image_count: item.image_count,
@@ -625,6 +632,43 @@ pub async fn muse2api_request(
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     let parsed = serde_json::from_str::<Value>(&text).unwrap_or_else(|_| serde_json::json!({ "raw": text }));
+    if !status.is_success() {
+        let msg = parsed
+            .get("detail")
+            .or_else(|| parsed.get("error"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| text.clone());
+        return Err(format!("({status}) {msg}"));
+    }
+    Ok(parsed)
+}
+
+pub async fn flow2api_request(
+    app: &AppHandle,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    let (base, token) = require_bridge_cfg(app)?;
+    let clean_path = path.trim_start_matches('/');
+    let url = format!("{base}/flow2api/{clean_path}");
+    let m = reqwest::Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
+        .map_err(|_| format!("HTTP method không hợp lệ: {method}"))?;
+
+    let mut req = http_client().request(m, &url).bearer_auth(&token);
+    if let Some(b) = body {
+        req = req.json(&b);
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi gọi /flow2api/{clean_path}: {e}"))?;
+
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    let parsed =
+        serde_json::from_str::<Value>(&text).unwrap_or_else(|_| serde_json::json!({ "raw": text }));
     if !status.is_success() {
         let msg = parsed
             .get("detail")

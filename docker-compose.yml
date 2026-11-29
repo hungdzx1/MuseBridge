@@ -21,12 +21,27 @@ services:
       - muse2api_data:/app/data
     shm_size: "2gb"
 
+  flow2api:
+    build: ./services/flow2api
+    container_name: flow2api
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${FLOW2API_BIND_HOST:-127.0.0.1}:${FLOW2API_PORT:-8000}:8000"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+    volumes:
+      - flow2api_data:/app/data
+      - flow2api_tmp:/app/tmp
+
   bridge-server:
     build: .
     container_name: muse-bridge-server
     restart: unless-stopped
     depends_on:
       - muse2api
+      - flow2api
     ports:
       - "${PORT:-8080}:8080"
     env_file:
@@ -37,6 +52,10 @@ services:
       - EXECUTION_MODE=${EXECUTION_MODE:-muse2api}
       - MUSE2API_URL=${MUSE2API_URL:-http://muse2api:18610}
       - MUSE2API_KEY=${MUSE2API_KEY:-m2a_internal_bridge_secret_key_change_me}
+      - FLOW2API_URL=${FLOW2API_URL:-http://flow2api:8000}
+      - FLOW2API_KEY=${FLOW2API_KEY:-han1234}
+      - FLOW2API_ADMIN_USER=${FLOW2API_ADMIN_USER:-admin}
+      - FLOW2API_ADMIN_PASS=${FLOW2API_ADMIN_PASS:-admin}
       - WORKER_CONCURRENCY=${WORKER_CONCURRENCY:-2}
     volumes:
       - bridge_data:/data
@@ -44,3 +63,5 @@ services:
 volumes:
   bridge_data:
   muse2api_data:
+  flow2api_data:
+  flow2api_tmp:
