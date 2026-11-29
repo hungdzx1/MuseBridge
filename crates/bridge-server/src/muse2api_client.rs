@@ -170,7 +170,7 @@ impl Muse2ApiClient {
         if raw_prompt {
             map.insert("raw_prompt".into(), json!(true));
         }
-        if let Some(d) = duration {
+        if let Some(d) = duration.filter(|&v| v > 0) {
             map.insert("duration".into(), json!(d));
         }
         if let Some(sz) = aspect_ratio.filter(|s| !s.trim().is_empty()) {

@@ -260,7 +260,7 @@ impl Database {
                 p.video_prompt,
                 image_count as i64,
                 p.aspect_ratio,
-                p.video_duration.map(|v| v as i64),
+                p.video_duration.filter(|&v| v > 0).map(|v| v as i64),
                 image_round as i64,
                 p.image_provider.as_str(),
                 p.video_provider.as_str(),
@@ -471,14 +471,76 @@ impl Database {
     }
 
     /// Atomically claims the oldest queued muse2api job (`pending_image` or `pending_video`).
-    pub fn claim_next_muse2api_job(&self) -> Result<Option<(CommandRecord, Vec<StoredFileRow>)>, String> {
+    /// When `include_flow` is false, Flow-provider stages are skipped so the Desktop Local Flow Worker can claim them.
+    pub fn claim_next_muse2api_job(
+        &self,
+        include_flow: bool,
+    ) -> Result<Option<(CommandRecord, Vec<StoredFileRow>)>, String> {
+        let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+
+        let sql = if include_flow {
+            "SELECT id, status FROM commands
+             WHERE execution_mode = 'muse2api' AND status IN ('pending_image', 'pending_video')
+             ORDER BY updated_at ASC, rowid ASC LIMIT 1"
+        } else {
+            "SELECT id, status FROM commands
+             WHERE execution_mode = 'muse2api'
+               AND (
+                 (status = 'pending_image' AND image_provider != 'flow')
+                 OR (status = 'pending_video' AND video_provider != 'flow')
+               )
+             ORDER BY updated_at ASC, rowid ASC LIMIT 1"
+        };
+
+        let candidate: Option<(String, String)> = conn
+            .query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()
+            .map_err(|e| e.to_string())?;
+
+        let Some((id, status)) = candidate else {
+            return Ok(None);
+        };
+
+        let next_status = if status == "pending_image" {
+            "generating_image"
+        } else {
+            "generating_video"
+        };
+
+        let affected = conn
+            .execute(
+                "UPDATE commands
+                 SET status = ?1, claimed_at = ?2, updated_at = ?2, progress = 5, error_detail = NULL
+                 WHERE id = ?3 AND status = ?4",
+                params![next_status, now, id, status],
+            )
+            .map_err(|e| e.to_string())?;
+
+        if affected == 0 {
+            return Ok(None);
+        }
+
+        drop(conn);
+        self.get_command(&id)
+    }
+
+    /// Atomically claims the oldest queued Flow job (`pending_image` with `image_provider='flow'`
+    /// or `pending_video` with `video_provider='flow'`) for the Desktop Local Flow Worker.
+    pub fn claim_next_local_flow_job(
+        &self,
+    ) -> Result<Option<(CommandRecord, Vec<StoredFileRow>)>, String> {
         let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
 
         let candidate: Option<(String, String)> = conn
             .query_row(
                 "SELECT id, status FROM commands
-                 WHERE execution_mode = 'muse2api' AND status IN ('pending_image', 'pending_video')
+                 WHERE execution_mode = 'muse2api'
+                   AND (
+                     (status = 'pending_image' AND image_provider = 'flow')
+                     OR (status = 'pending_video' AND video_provider = 'flow')
+                   )
                  ORDER BY updated_at ASC, rowid ASC LIMIT 1",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
@@ -499,7 +561,7 @@ impl Database {
         let affected = conn
             .execute(
                 "UPDATE commands
-                 SET status = ?1, claimed_at = ?2, updated_at = ?2, progress = 5, error_detail = NULL
+                 SET status = ?1, claimed_by = 'flow2api-local', claimed_at = ?2, updated_at = ?2, progress = 8, error_detail = NULL
                  WHERE id = ?3 AND status = ?4",
                 params![next_status, now, id, status],
             )
@@ -799,11 +861,11 @@ impl Database {
             .map(str::to_string)
             .or(cur_video_prompt);
 
-        let next_duration = req
-            .video_duration
-            .map(|d| d as i64)
-            .or(cur_duration)
-            .unwrap_or(5);
+        let next_duration: Option<i64> = match req.video_duration {
+            Some(0) => None,
+            Some(d) => Some(d as i64),
+            None => cur_duration.filter(|&v| v > 0),
+        };
 
         let next_ratio = req
             .aspect_ratio
@@ -1461,7 +1523,7 @@ fn row_to_command(r: &rusqlite::Row) -> rusqlite::Result<CommandRecord> {
         video_prompt: r.get(14)?,
         image_count: r.get::<_, i64>(15)?.clamp(1, 4) as u32,
         aspect_ratio: r.get(16)?,
-        video_duration: r.get::<_, Option<i64>>(17)?.map(|v| v.max(1) as u32),
+        video_duration: r.get::<_, Option<i64>>(17)?.filter(|&v| v > 0).map(|v| v as u32),
         selected_video_refs,
         progress: r.get::<_, i64>(19)?.clamp(0, 100) as u32,
         image_round: r.get::<_, i64>(20)?.max(0) as u32,

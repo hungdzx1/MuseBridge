@@ -37,7 +37,7 @@ function makeDraftRow(filePaths = []) {
     videoPrompt:
       'Chuyển động camera mượt mà, ánh sáng điện ảnh tự nhiên, giữ nguyên chủ thể sắc nét.',
     videoProvider: 'muse', // 'muse' | 'flow'
-    videoDuration: 5,
+    videoDuration: 0, // 0 = Linh hoạt (theo yêu cầu đầu vào)
     submitting: false,
     error: '',
   };
@@ -200,7 +200,7 @@ export default function ImageToVideoPipelineTab({
           video_prompt: draft.videoPrompt.trim() || null,
           image_count: Number(draft.imageCount) || 1,
           aspect_ratio: draft.aspectRatio || '9:16',
-          video_duration: Number(draft.videoDuration) || 5,
+          video_duration: Number(draft.videoDuration) > 0 ? Number(draft.videoDuration) : null,
         },
       ]);
       if (summaryRes.succeeded > 0) {
@@ -237,7 +237,7 @@ export default function ImageToVideoPipelineTab({
         video_prompt: d.videoPrompt.trim() || null,
         image_count: Number(d.imageCount) || 1,
         aspect_ratio: d.aspectRatio || '9:16',
-        video_duration: Number(d.videoDuration) || 5,
+        video_duration: Number(d.videoDuration) > 0 ? Number(d.videoDuration) : null,
       }));
       const res = await api.submitBatch(payload);
       if (res.succeeded > 0) {
@@ -288,7 +288,7 @@ export default function ImageToVideoPipelineTab({
       selectedIds: defaultSel,
       videoPrompt: cmd.video_prompt || cmd.text || '',
       videoProvider: cmd.video_provider || 'muse',
-      duration: cmd.video_duration || 5,
+      duration: cmd.video_duration || 0,
       aspectRatio: cmd.aspect_ratio || '9:16',
     };
   };
@@ -347,7 +347,7 @@ export default function ImageToVideoPipelineTab({
         commandId: cmd.id,
         selectedFileIds: s2.selectedIds,
         videoPrompt: s2.videoPrompt.trim(),
-        videoDuration: Number(s2.duration) || 5,
+        videoDuration: Number(s2.duration) > 0 ? Number(s2.duration) : 0,
         aspectRatio: s2.aspectRatio || cmd.aspect_ratio || '9:16',
         videoProvider: s2.videoProvider || 'muse',
       });
@@ -372,7 +372,7 @@ export default function ImageToVideoPipelineTab({
           command_id: cmd.id,
           selected_file_ids: s2.selectedIds,
           video_prompt: s2.videoPrompt.trim() || cmd.text,
-          video_duration: Number(s2.duration) || 5,
+          video_duration: Number(s2.duration) > 0 ? Number(s2.duration) : 0,
           aspect_ratio: s2.aspectRatio || cmd.aspect_ratio || '9:16',
           video_provider: s2.videoProvider || 'muse',
         };
@@ -1132,6 +1132,7 @@ export default function ImageToVideoPipelineTab({
                         }
                         className="bg-zinc-50 border border-zinc-200 rounded-lg px-2 py-1.5 text-[11px] font-bold outline-none cursor-pointer"
                       >
+                        <option value={0}>Thời lượng: Linh hoạt</option>
                         <option value={5}>Thời lượng: 5s</option>
                         <option value={6}>Thời lượng: 6s</option>
                         <option value={8}>Thời lượng: 8s</option>

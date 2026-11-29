@@ -61,7 +61,7 @@ function makeDraft(mode, filePaths = []) {
         : 'Chuyển động camera mượt mà, ánh sáng điện ảnh tự nhiên, giữ nguyên chủ thể sắc nét.',
     provider: 'muse', // 'muse' | 'flow'
     imageCount: 1,
-    videoDuration: 5,
+    videoDuration: 0, // 0 = Linh hoạt (theo yêu cầu đầu vào)
     aspectRatio: '9:16',
     submitting: false,
     error: '',
@@ -193,7 +193,7 @@ export default function SingleStagePipelineTab({
     video_prompt: !isImageMode ? draft.prompt.trim() : null,
     image_count: isImageMode ? Number(draft.imageCount) || 1 : 1,
     aspect_ratio: draft.aspectRatio || '9:16',
-    video_duration: !isImageMode ? Number(draft.videoDuration) || 5 : null,
+    video_duration: !isImageMode && Number(draft.videoDuration) > 0 ? Number(draft.videoDuration) : null,
   });
 
   const submitSingleDraft = async (draft) => {
@@ -247,7 +247,7 @@ export default function SingleStagePipelineTab({
         : cmd.video_prompt || cmd.text || '',
       provider: isImageMode ? cmd.image_provider || 'muse' : cmd.video_provider || 'muse',
       imageCount: cmd.image_count || 1,
-      duration: cmd.video_duration || 5,
+      duration: cmd.video_duration || 0,
       aspectRatio: cmd.aspect_ratio || '9:16',
     };
   };
@@ -280,7 +280,7 @@ export default function SingleStagePipelineTab({
             commandId: cmd.id,
             selectedFileIds: inputIds,
             videoPrompt: (ed.prompt || cmd.video_prompt || cmd.text || '').trim(),
-            videoDuration: Number(ed.duration) || 5,
+            videoDuration: Number(ed.duration) > 0 ? Number(ed.duration) : 0,
             aspectRatio: ed.aspectRatio || cmd.aspect_ratio || '9:16',
             videoProvider: ed.provider || cmd.video_provider || 'muse',
           });
@@ -300,7 +300,7 @@ export default function SingleStagePipelineTab({
               video_provider: ed.provider || 'muse',
               video_prompt: (ed.prompt || cmd.video_prompt || cmd.text || '').trim(),
               aspect_ratio: ed.aspectRatio || '9:16',
-              video_duration: Number(ed.duration) || 5,
+              video_duration: Number(ed.duration) > 0 ? Number(ed.duration) : null,
             },
           ]);
           onToast?.(`Đã tạo lượt Video mới từ Task #${cmd.id}!`, 'success');
@@ -648,6 +648,7 @@ export default function SingleStagePipelineTab({
                         }
                         className="bg-zinc-50 border border-zinc-200 rounded-lg px-2 py-1.5 text-[11px] font-bold outline-none cursor-pointer"
                       >
+                        <option value={0}>Linh hoạt</option>
                         <option value={5}>5 giây</option>
                         <option value={6}>6 giây</option>
                         <option value={8}>8 giây</option>
@@ -898,6 +899,7 @@ export default function SingleStagePipelineTab({
                           onChange={(e) => patchEdit(cmd, { duration: Number(e.target.value) })}
                           className="bg-zinc-50 border border-zinc-200 rounded-lg px-2 py-1.5 text-[11px] font-bold outline-none cursor-pointer"
                         >
+                          <option value={0}>Linh hoạt</option>
                           <option value={5}>5 giây</option>
                           <option value={6}>6 giây</option>
                           <option value={8}>8 giây</option>

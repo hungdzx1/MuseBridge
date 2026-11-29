@@ -252,7 +252,7 @@ export default function LiveMonitorTab({
     return {
       selectedIds: defaultSelected,
       videoPrompt: cmd.video_prompt || cmd.text || '',
-      duration: cmd.video_duration || 5,
+      duration: cmd.video_duration || 0,
       aspectRatio: cmd.aspect_ratio || '9:16',
       videoProvider: cmd.video_provider || 'muse',
       rawPrompt: Boolean(cmd.raw_prompt),
@@ -360,7 +360,7 @@ export default function LiveMonitorTab({
         commandId: cmd.id,
         selectedFileIds: draft.selectedIds,
         videoPrompt: draft.videoPrompt.trim(),
-        videoDuration: Number(draft.duration) || 5,
+        videoDuration: Number(draft.duration) > 0 ? Number(draft.duration) : 0,
         aspectRatio: draft.aspectRatio || cmd.aspect_ratio || '9:16',
         videoProvider: draft.videoProvider || cmd.video_provider || 'muse',
         rawPrompt: Boolean(draft.rawPrompt),
@@ -386,7 +386,7 @@ export default function LiveMonitorTab({
           command_id: cmd.id,
           selected_file_ids: draft.selectedIds,
           video_prompt: draft.videoPrompt.trim() || cmd.text,
-          video_duration: Number(draft.duration) || 5,
+          video_duration: Number(draft.duration) > 0 ? Number(draft.duration) : 0,
           aspect_ratio: draft.aspectRatio || cmd.aspect_ratio || '9:16',
           video_provider: draft.videoProvider || cmd.video_provider || 'muse',
           raw_prompt: Boolean(draft.rawPrompt),
@@ -1126,12 +1126,13 @@ export default function LiveMonitorTab({
                       ))}
                     </div>
                     <select
-                      value={activeReviewDraft?.duration || 5}
+                      value={activeReviewDraft?.duration ?? 0}
                       onChange={(e) =>
                         patchReviewDraft(activeCmd, { duration: Number(e.target.value) })
                       }
                       className="bg-zinc-50 border border-zinc-200 rounded-lg px-2 py-1.5 text-xs font-semibold text-zinc-900 outline-none cursor-pointer"
                     >
+                      <option value={0}>Linh hoạt</option>
                       <option value={5}>5 giây</option>
                       <option value={6}>6 giây</option>
                       <option value={8}>8 giây</option>
