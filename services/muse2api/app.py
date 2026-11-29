@@ -1099,10 +1099,19 @@ def build_video_prompt(r: VideoRequest, kinds: list[str] | None = None) -> str:
 
     gen_word = "图生视频" if all(k == "image" for k in kinds) else "视频"
     is_vertical = any(k in ar or k in sz for k in ("9:16", "9/16", "portrait", "竖屏", "720x1280", "1080x1920"))
+    is_single_image_ref = has_ref and len(refs) == 1 and all(k == "image" for k in kinds)
 
     parts = []
     if is_vertical:
-        if has_ref:
+        if is_single_image_ref:
+            vertical_prefix = (
+                "请以我刚刚上传的参考图作为起始帧（必须使用此特定图片，切勿使用之前会话中的图片或其他来源的图片），"
+                "制作一段动画视频（即“以图生视频”动画）。最终输出的视频必须是专为移动设备设计的全屏竖版视频，"
+                "长宽比为 9:16（分辨率 720x1280；高度须大于宽度，并填满整个竖屏——不接受横版格式或两侧带有黑边的视频）。"
+                "此外，请同时满足我的以下要求。"
+            )
+            parts.append(f"{vertical_prefix}\n{user_prompt}" if user_prompt else vertical_prefix)
+        elif has_ref:
             parts.append(f"{reference_instruction}：生成一个严格9:16竖屏手机满屏的动态{gen_word}（9:16 vertical portrait video，720x1280，高大于宽的手机全屏竖版画面，严禁生成横屏或黑边，时长严格为 {dur} 秒）：{user_prompt}")
         else:
             parts.append(f"全新文生视频创作（纯文本全新生成，严禁参考任何历史图片或上下文）：生成一个严格9:16竖屏手机满屏视频（9:16 vertical portrait video，720x1280，高大于宽的手机全屏竖版画面，严禁生成横屏或带有左右黑边，保持垂直构图，时长严格为 {dur} 秒）：{user_prompt}")
