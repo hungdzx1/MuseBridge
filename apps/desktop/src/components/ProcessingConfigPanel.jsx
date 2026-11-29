@@ -19,7 +19,7 @@ export const DEFAULT_PROCESSING_CONFIG = {
   taskKind: 'image_only', // 'image_only' | 'video_only'
   imageProvider: 'muse', // 'muse' | 'flow'
   videoProvider: 'muse', // 'muse' | 'flow'
-  rawPrompt: false, // true = send exact user prompt without muse2api auto Chinese wrapper
+  rawPrompt: true, // true = send exact user prompt without muse2api auto Chinese wrapper
   imageCount: 2, // 1..4 images per task in Stage 1
   videoDuration: 5, // 5 | 6 | 8 | 10
   appendToPrompt: false,

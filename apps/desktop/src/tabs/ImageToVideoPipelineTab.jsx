@@ -73,6 +73,25 @@ export default function ImageToVideoPipelineTab({
   const [downloadingId, setDownloadingId] = useState('');
   const [runningAllStep1, setRunningAllStep1] = useState(false);
   const [runningAllStep2, setRunningAllStep2] = useState(false);
+  const [rawPrompt, setRawPrompt] = useState(() => {
+    try {
+      const saved = localStorage.getItem('muse_raw_prompt');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const toggleRawPrompt = () => {
+    setRawPrompt((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('muse_raw_prompt', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   // Per-server-task editable overrides (strictly keyed by cmd.id)
   const [step1Edits, setStep1Edits] = useState({}); // { [cmdId]: { imagePrompt, imageCount, imageProvider, aspectRatio } }
@@ -196,6 +215,7 @@ export default function ImageToVideoPipelineTab({
           task_kind: 'image_to_video',
           image_provider: draft.imageProvider || 'muse',
           video_provider: draft.videoProvider || 'muse',
+          raw_prompt: rawPrompt,
           image_prompt: draft.imagePrompt.trim(),
           video_prompt: draft.videoPrompt.trim() || null,
           image_count: Number(draft.imageCount) || 1,
@@ -233,6 +253,7 @@ export default function ImageToVideoPipelineTab({
         task_kind: 'image_to_video',
         image_provider: d.imageProvider || 'muse',
         video_provider: d.videoProvider || 'muse',
+        raw_prompt: rawPrompt,
         image_prompt: d.imagePrompt.trim(),
         video_prompt: d.videoPrompt.trim() || null,
         image_count: Number(d.imageCount) || 1,
@@ -317,6 +338,7 @@ export default function ImageToVideoPipelineTab({
         imageCount: Number(s1.imageCount) || 1,
         aspectRatio: s1.aspectRatio || cmd.aspect_ratio || '9:16',
         imageProvider: s1.imageProvider || cmd.image_provider || 'muse',
+        rawPrompt,
       });
       onToast?.(
         `Task #${cmd.id}: Đang tạo thêm ${s1.imageCount} ảnh (${s1.imageProvider === 'flow' ? 'Google Flow' : 'Muse AI'})!`,
@@ -350,6 +372,7 @@ export default function ImageToVideoPipelineTab({
         videoDuration: Number(s2.duration) > 0 ? Number(s2.duration) : 0,
         aspectRatio: s2.aspectRatio || cmd.aspect_ratio || '9:16',
         videoProvider: s2.videoProvider || 'muse',
+        rawPrompt,
       });
       onToast?.(
         `Task #${cmd.id}: Đang tạo Video bằng ${s2.videoProvider === 'flow' ? 'Google Flow' : 'Muse AI'} (${s2.selectedIds.length} ảnh)!`,
@@ -375,6 +398,7 @@ export default function ImageToVideoPipelineTab({
           video_duration: Number(s2.duration) > 0 ? Number(s2.duration) : 0,
           aspect_ratio: s2.aspectRatio || cmd.aspect_ratio || '9:16',
           video_provider: s2.videoProvider || 'muse',
+          raw_prompt: rawPrompt,
         };
       })
       .filter((it) => it.selected_file_ids.length > 0);
@@ -457,6 +481,19 @@ export default function ImageToVideoPipelineTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleRawPrompt}
+            title="Bật để chỉ gửi nguyên văn prompt bạn nhập lên Muse, tắt toàn bộ câu lệnh tự chèn"
+            className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+              rawPrompt
+                ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white'
+                : 'bg-white hover:bg-zinc-100 border-zinc-300 text-zinc-700'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {rawPrompt ? 'Chỉ gửi prompt gốc: BẬT' : 'Chỉ gửi prompt gốc: TẮT'}
+          </button>
           <button
             type="button"
             onClick={handleAddEmptyDraft}

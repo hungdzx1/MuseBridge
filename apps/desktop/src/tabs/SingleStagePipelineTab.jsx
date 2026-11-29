@@ -83,6 +83,25 @@ export default function SingleStagePipelineTab({
   const [busyTaskId, setBusyTaskId] = useState('');
   const [downloadingId, setDownloadingId] = useState('');
   const [runningAll, setRunningAll] = useState(false);
+  const [rawPrompt, setRawPrompt] = useState(() => {
+    try {
+      const saved = localStorage.getItem('muse_raw_prompt');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const toggleRawPrompt = () => {
+    setRawPrompt((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('muse_raw_prompt', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   // Per-live-task editable overrides: { [cmdId]: { prompt, provider, imageCount, duration, aspectRatio } }
   const [edits, setEdits] = useState({});
@@ -189,6 +208,7 @@ export default function SingleStagePipelineTab({
     task_kind: targetTaskKind,
     image_provider: isImageMode ? draft.provider : 'muse',
     video_provider: !isImageMode ? draft.provider : 'muse',
+    raw_prompt: rawPrompt,
     image_prompt: isImageMode ? draft.prompt.trim() : null,
     video_prompt: !isImageMode ? draft.prompt.trim() : null,
     image_count: isImageMode ? Number(draft.imageCount) || 1 : 1,
@@ -268,6 +288,7 @@ export default function SingleStagePipelineTab({
           imageCount: Number(ed.imageCount) || 1,
           aspectRatio: ed.aspectRatio || cmd.aspect_ratio || '9:16',
           imageProvider: ed.provider || cmd.image_provider || 'muse',
+          rawPrompt,
         });
         setDetailModal(null);
         onToast?.(`Task #${cmd.id}: Đang tạo lại ảnh (giữ ảnh cũ để so sánh)!`, 'success');
@@ -283,6 +304,7 @@ export default function SingleStagePipelineTab({
             videoDuration: Number(ed.duration) > 0 ? Number(ed.duration) : 0,
             aspectRatio: ed.aspectRatio || cmd.aspect_ratio || '9:16',
             videoProvider: ed.provider || cmd.video_provider || 'muse',
+            rawPrompt,
           });
           onToast?.(`Task #${cmd.id}: Đang tạo lại Video!`, 'success');
         } else if (cmd.status === 'failed') {
@@ -298,6 +320,7 @@ export default function SingleStagePipelineTab({
               execution_mode: 'muse2api',
               task_kind: 'video_only',
               video_provider: ed.provider || 'muse',
+              raw_prompt: rawPrompt,
               video_prompt: (ed.prompt || cmd.video_prompt || cmd.text || '').trim(),
               aspect_ratio: ed.aspectRatio || '9:16',
               video_duration: Number(ed.duration) > 0 ? Number(ed.duration) : null,
@@ -412,6 +435,19 @@ export default function SingleStagePipelineTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleRawPrompt}
+            title="Bật để chỉ gửi nguyên văn prompt bạn nhập lên Muse, tắt toàn bộ câu lệnh tự chèn"
+            className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+              rawPrompt
+                ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white'
+                : 'bg-white hover:bg-zinc-100 border-zinc-300 text-zinc-700'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {rawPrompt ? 'Chỉ gửi prompt gốc: BẬT' : 'Chỉ gửi prompt gốc: TẮT'}
+          </button>
           <button
             type="button"
             onClick={handleAddEmpty}
@@ -825,10 +861,16 @@ export default function SingleStagePipelineTab({
                       <div className="w-36 aspect-[9/16] rounded-xl overflow-hidden border border-zinc-200 bg-zinc-900">
                         {isVideoFile(inputFiles[0]) ? (
                           <video
-                            src={inputFiles[0].download_url}
+                            key={inputFiles[0].file_id}
+                            src={
+                              inputFiles[0].download_url?.includes('/_storage/local/download/')
+                                ? `${inputFiles[0].download_url}?preview=1`
+                                : inputFiles[0].download_url
+                            }
                             controls
                             muted
-                            className="w-full h-full object-cover"
+                            preload="metadata"
+                            className="w-full h-full object-contain bg-black"
                           />
                         ) : (
                           <img
@@ -847,9 +889,15 @@ export default function SingleStagePipelineTab({
                           >
                             {isVideoFile(inp) ? (
                               <video
-                                src={inp.download_url}
+                                key={inp.file_id}
+                                src={
+                                  inp.download_url?.includes('/_storage/local/download/')
+                                    ? `${inp.download_url}?preview=1`
+                                    : inp.download_url
+                                }
                                 muted
-                                className="w-full h-full object-cover"
+                                preload="metadata"
+                                className="w-full h-full object-contain bg-black"
                               />
                             ) : (
                               <img
