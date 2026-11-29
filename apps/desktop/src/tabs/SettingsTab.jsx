@@ -35,6 +35,8 @@ export default function SettingsTab({
   const [m2aHealth, setM2aHealth] = useState(null);
   const [testingM2a, setTestingM2a] = useState(false);
   const [queueTimeout, setQueueTimeout] = useState(3600);
+  const [maxConcurrency, setMaxConcurrency] = useState(2);
+  const [perAccountConcurrency, setPerAccountConcurrency] = useState(2);
   const [savingQueue, setSavingQueue] = useState(false);
 
   useEffect(() => {
@@ -58,6 +60,10 @@ export default function SettingsTab({
       .muse2apiRequest('GET', 'generation-queue')
       .then((res) => {
         if (typeof res?.queue_timeout === 'number') setQueueTimeout(res.queue_timeout);
+        if (typeof res?.max_concurrency === 'number') setMaxConcurrency(res.max_concurrency);
+        if (typeof res?.per_account_concurrency === 'number') {
+          setPerAccountConcurrency(res.per_account_concurrency);
+        }
       })
       .catch(() => {});
   }, []);
@@ -121,11 +127,30 @@ export default function SettingsTab({
   const handleSaveQueueTimeout = async () => {
     setSavingQueue(true);
     try {
+      const clampedMax = Math.max(1, Math.min(16, Number(maxConcurrency) || 2));
+      const clampedPerAcc = Math.max(1, Math.min(10, Number(perAccountConcurrency) || 2));
       const res = await api.muse2apiRequest('PUT', 'generation-queue', {
         queue_timeout: Number(queueTimeout) || 0,
+        max_concurrency: clampedMax,
+        per_account_concurrency: clampedPerAcc,
       });
       if (typeof res?.queue_timeout === 'number') setQueueTimeout(res.queue_timeout);
-      onToast?.('Đã lưu thời gian chờ hàng đợi (queue_timeout) lên muse2api!', 'success');
+      if (typeof res?.max_concurrency === 'number') setMaxConcurrency(res.max_concurrency);
+      if (typeof res?.per_account_concurrency === 'number') {
+        setPerAccountConcurrency(res.per_account_concurrency);
+      }
+      // Also sync Bridge Worker concurrency live without restart!
+      const updatedRt = await api
+        .updateRuntimeSettings({ worker_concurrency: clampedMax })
+        .catch(() => null);
+      if (updatedRt) {
+        setRtForm((prev) => ({ ...prev, worker_concurrency: updatedRt.worker_concurrency }));
+        onRuntimeSaved?.(updatedRt);
+      }
+      onToast?.(
+        `Đã áp dụng ngay: ${clampedPerAcc} luồng/acc · tối đa ${clampedMax} luồng song song (không cần restart)!`,
+        'success'
+      );
     } catch (err) {
       onToast?.(String(err), 'error');
     } finally {
@@ -255,42 +280,116 @@ export default function SettingsTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
-          <div>
-            <label className="text-xs font-bold text-zinc-900 block mb-1">
-              Số luồng Worker đồng thời (1–16)
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={16}
-              value={rtForm.worker_concurrency}
-              onChange={(e) => setRtForm({ ...rtForm, worker_concurrency: Number(e.target.value) })}
-              className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs outline-none"
-            />
-          </div>
-
-          <div className="flex items-end gap-2">
-            <div className="flex-1">
-              <label className="text-xs font-bold text-zinc-900 mb-1 flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" /> Queue Timeout muse2api (giây, 0 = vô hạn)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={queueTimeout}
-                onChange={(e) => setQueueTimeout(Number(e.target.value))}
-                className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs outline-none"
-              />
+        {/* Visual Live Concurrency & Queue Panel (applies immediately without restart) */}
+        <div className="rounded-xl bg-white border border-zinc-200 p-4 flex flex-col gap-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-extrabold text-zinc-950">
+                Điều chỉnh luồng chạy song song trực quan (Áp dụng ngay không cần restart)
+              </div>
+              <div className="text-[11px] text-zinc-500 mt-0.5">
+                Hỗ trợ chạy nhiều tab song song trên cùng 1 nick Muse và ưu tiên dàn đều nhiều nick khi có.
+              </div>
             </div>
             <button
               type="button"
               onClick={handleSaveQueueTimeout}
               disabled={savingQueue}
-              className="px-3 py-2 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-300 text-xs font-bold cursor-pointer"
+              className="px-3.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
-              Lưu Queue
+              {savingQueue ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              Áp dụng ngay
             </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Per-account concurrency */}
+            <div className="flex flex-col gap-2 bg-zinc-50 border border-zinc-200/80 rounded-xl p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-zinc-900">Luồng song song / 1 nick</span>
+                <span className="px-2 py-0.5 rounded-md bg-zinc-950 text-white font-bold">
+                  {perAccountConcurrency} tab/acc
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={5}
+                value={perAccountConcurrency}
+                onChange={(e) => setPerAccountConcurrency(Number(e.target.value))}
+                className="w-full accent-zinc-950 cursor-pointer"
+              />
+              <div className="grid grid-cols-5 gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setPerAccountConcurrency(n)}
+                    className={`py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                      perAccountConcurrency === n
+                        ? 'bg-zinc-950 text-white border-zinc-950'
+                        : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Total max concurrency */}
+            <div className="flex flex-col gap-2 bg-zinc-50 border border-zinc-200/80 rounded-xl p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-zinc-900">Tổng luồng song song tối đa</span>
+                <span className="px-2 py-0.5 rounded-md bg-zinc-950 text-white font-bold">
+                  {maxConcurrency} luồng
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={12}
+                value={maxConcurrency}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setMaxConcurrency(v);
+                  setRtForm((p) => ({ ...p, worker_concurrency: v }));
+                }}
+                className="w-full accent-zinc-950 cursor-pointer"
+              />
+              <div className="grid grid-cols-6 gap-1">
+                {[1, 2, 3, 4, 6, 8].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => {
+                      setMaxConcurrency(n);
+                      setRtForm((p) => ({ ...p, worker_concurrency: n }));
+                    }}
+                    className={`py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                      maxConcurrency === n
+                        ? 'bg-zinc-950 text-white border-zinc-950'
+                        : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <label className="text-xs font-semibold text-zinc-700 flex items-center gap-1 shrink-0">
+              <Clock className="w-3.5 h-3.5" /> Queue Timeout (giây, 0 = vô hạn):
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={queueTimeout}
+              onChange={(e) => setQueueTimeout(Number(e.target.value))}
+              className="w-32 bg-zinc-50 border border-zinc-200 focus:border-zinc-900 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+            />
           </div>
         </div>
 

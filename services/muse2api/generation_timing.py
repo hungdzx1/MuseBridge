@@ -8,8 +8,10 @@ import time
 from pydantic import BaseModel, ConfigDict, Field
 
 class QueueSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
     queue_timeout: int = Field(default=3600, ge=0, le=86400)
+    max_concurrency: int | None = Field(default=None, ge=1, le=16)
+    per_account_concurrency: int | None = Field(default=None, ge=1, le=10)
 
 class QueuePolicy:
     def __init__(self, path):

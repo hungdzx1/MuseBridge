@@ -143,36 +143,43 @@ engine.proxy_resolver = lambda aid: (store.get_account(aid) or {}).get("proxy")
 
 
 class ConcurrencyLock:
-    """多账号并发调度锁。
-    由 CFG.max_concurrency 限制最大并发槽位；
-    同时提供与标准 Lock 兼容的 acquire / release / locked 接口，
-    确保向下兼容历史单锁断言与管理端操作。"""
+    """动态可调的多账号并发调度锁（支持运行时热调整上限，无需重启）。"""
     def __init__(self, limit: int = 2):
         self.limit = max(1, limit)
-        self._sem = threading.Semaphore(self.limit)
-        self._count_lock = threading.Lock()
+        self._cond = threading.Condition()
         self._active_count = 0
+
+    def set_limit(self, limit: int):
+        with self._cond:
+            self.limit = max(1, int(limit))
+            self._cond.notify_all()
 
     def acquire(self, blocking: bool = True, timeout: float | None = -1) -> bool:
         if timeout is None:
             timeout = -1
-        if timeout < 0:
-            ok = self._sem.acquire(blocking=blocking)
-        else:
-            ok = self._sem.acquire(blocking=blocking, timeout=timeout)
-        if ok:
-            with self._count_lock:
-                self._active_count += 1
-        return ok
+        deadline = None if timeout < 0 else time.monotonic() + timeout
+        with self._cond:
+            while self._active_count >= self.limit:
+                if not blocking:
+                    return False
+                if deadline is not None:
+                    rem = deadline - time.monotonic()
+                    if rem <= 0:
+                        return False
+                    self._cond.wait(timeout=rem)
+                else:
+                    self._cond.wait()
+            self._active_count += 1
+            return True
 
     def release(self):
-        with self._count_lock:
+        with self._cond:
             if self._active_count > 0:
                 self._active_count -= 1
-        self._sem.release()
+            self._cond.notify_all()
 
     def locked(self) -> bool:
-        with self._count_lock:
+        with self._cond:
             return self._active_count > 0
 
     def __enter__(self):
@@ -184,11 +191,24 @@ class ConcurrencyLock:
 
 
 class AccountPoolManager:
-    """账号并发冲突管理器：确保同一账号不会同时被两个并发任务操作，多账号则并行执行。"""
-    def __init__(self, store_instance):
+    """账号并发调度管理器：支持单账号多标签页并行（per_account_limit），多账号优先分散执行。"""
+    def __init__(self, store_instance, per_account_limit: int = 2):
         self.store = store_instance
-        self.busy_accounts: set[str] = set()
+        self.per_account_limit = max(1, int(per_account_limit))
+        self.busy_counts: dict[str, int] = {}
         self.cond = threading.Condition()
+
+    @property
+    def busy_accounts(self) -> set[str]:
+        return {aid for aid, cnt in self.busy_counts.items() if cnt > 0}
+
+    def set_per_account_limit(self, limit: int):
+        with self.cond:
+            self.per_account_limit = max(1, int(limit))
+            self.cond.notify_all()
+
+    def _saturated_ids(self) -> set[str]:
+        return {aid for aid, cnt in self.busy_counts.items() if cnt >= self.per_account_limit}
 
     def acquire(self, account_id: str | None = None, preferred_id: str | None = None,
                 rotate: bool = True, force_rotate: bool = False,
@@ -204,20 +224,33 @@ class AccountPoolManager:
                     acc = self.store.get_account(account_id)
                     if not acc or not acc.get("enabled", True):
                         raise MuseAuthError(f"指定账号 {account_id} 不存在或已禁用")
-                    if account_id not in self.busy_accounts:
-                        self.busy_accounts.add(account_id)
+                    if self.busy_counts.get(account_id, 0) < self.per_account_limit:
+                        self.busy_counts[account_id] = self.busy_counts.get(account_id, 0) + 1
                         return acc
                 else:
-                    pref = preferred_id if preferred_id not in self.busy_accounts else None
+                    # 优先选择完全空闲的账号；若全部都在运行且允许单号多路，再选择未达上限的最闲账号
+                    busy_any = self.busy_accounts
+                    pref_idle = preferred_id if preferred_id not in busy_any else None
                     acc = self.store.pick_account(
-                        preferred_id=pref,
+                        preferred_id=pref_idle,
                         rotate=rotate,
                         force_rotate=force_rotate,
-                        exclude_ids=self.busy_accounts,
+                        exclude_ids=busy_any,
                         record_use=record_use,
                     )
+                    if not acc and self.per_account_limit > 1:
+                        saturated = self._saturated_ids()
+                        pref_sat = preferred_id if preferred_id not in saturated else None
+                        acc = self.store.pick_account(
+                            preferred_id=pref_sat,
+                            rotate=rotate,
+                            force_rotate=force_rotate,
+                            exclude_ids=saturated,
+                            record_use=record_use,
+                        )
                     if acc:
-                        self.busy_accounts.add(acc["id"])
+                        aid = acc["id"]
+                        self.busy_counts[aid] = self.busy_counts.get(aid, 0) + 1
                         return acc
 
                 live = [a for a in self.store.accounts if a.get("enabled", True) and a.get("cookies")]
@@ -230,14 +263,22 @@ class AccountPoolManager:
         if not account_id:
             return
         with self.cond:
-            self.busy_accounts.discard(account_id)
+            cur = self.busy_counts.get(account_id, 0)
+            if cur <= 1:
+                self.busy_counts.pop(account_id, None)
+            else:
+                self.busy_counts[account_id] = cur - 1
             self.cond.notify_all()
 
 
-GEN_LOCK = ConcurrencyLock(limit=CFG.max_concurrency)
-ACCOUNT_POOL = AccountPoolManager(store)
-IMAGE_TASK_LOCK = threading.Lock()
 QUEUE_POLICY = QueuePolicy(os.path.join(CFG.data_dir, "generation-queue.json"))
+_init_q = QUEUE_POLICY.settings()
+GEN_LOCK = ConcurrencyLock(limit=_init_q.get("max_concurrency") or CFG.max_concurrency)
+ACCOUNT_POOL = AccountPoolManager(
+    store,
+    per_account_limit=_init_q.get("per_account_concurrency") or CFG.per_account_concurrency,
+)
+IMAGE_TASK_LOCK = threading.Lock()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -264,14 +305,14 @@ def _account_proxy(account: dict):
 
 @contextmanager
 def _account_operation(aid: str):
-    """Maintenance and settings share the same account lease as generation."""
+    """Maintenance and settings share an exclusive lease on the account."""
     with ACCOUNT_POOL.cond:
         account = store.get_account(aid)
         if not account:
             raise HTTPException(404, "账号不存在")
-        if aid in ACCOUNT_POOL.busy_accounts:
+        if ACCOUNT_POOL.busy_counts.get(aid, 0) > 0:
             raise HTTPException(409, "账号正在执行任务或检测，请稍后再试")
-        ACCOUNT_POOL.busy_accounts.add(aid)
+        ACCOUNT_POOL.busy_counts[aid] = ACCOUNT_POOL.per_account_limit
         account = copy.deepcopy(account)
     try:
         _bind_account_proxy(account)
@@ -281,7 +322,9 @@ def _account_operation(aid: str):
             engine.close_current_page()
         finally:
             _clear_account_proxy()
-            ACCOUNT_POOL.release(aid)
+            with ACCOUNT_POOL.cond:
+                ACCOUNT_POOL.busy_counts.pop(aid, None)
+                ACCOUNT_POOL.cond.notify_all()
 
 
 # ------------------------- OpenAI 风格的错误响应 -------------------------
@@ -2118,12 +2161,23 @@ def get_media(name: str):
 
 @app.get("/admin/generation-queue")
 def get_generation_queue(_=Depends(auth)):
-    return QUEUE_POLICY.settings()
+    out = QUEUE_POLICY.settings()
+    out["max_concurrency"] = GEN_LOCK.limit
+    out["per_account_concurrency"] = ACCOUNT_POOL.per_account_limit
+    return out
+
 
 @app.put("/admin/generation-queue")
 def save_generation_queue(req: QueueSettings, _=Depends(auth)):
     QUEUE_POLICY.save(req)
-    return QUEUE_POLICY.settings()
+    if req.max_concurrency is not None:
+        GEN_LOCK.set_limit(req.max_concurrency)
+    if req.per_account_concurrency is not None:
+        ACCOUNT_POOL.set_per_account_limit(req.per_account_concurrency)
+    out = QUEUE_POLICY.settings()
+    out["max_concurrency"] = GEN_LOCK.limit
+    out["per_account_concurrency"] = ACCOUNT_POOL.per_account_limit
+    return out
 
 @app.get("/v1/media/{name}/thumbnail")
 def get_media_thumbnail(name: str):

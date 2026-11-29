@@ -3,10 +3,17 @@ use crate::muse2api_client::{CategorizedRefs, Muse2ApiClient};
 use crate::AppState;
 use muse_shared::{CommandRecord, CommandStatus, FileDirection, FileStage, TaskKind};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::Semaphore;
 use uuid::Uuid;
+
+struct ActiveJobGuard(Arc<AtomicUsize>);
+impl Drop for ActiveJobGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 pub fn spawn_muse2api_worker(state: Arc<AppState>) {
     // Recover any tasks that were interrupted in generating_* if server restarted unexpectedly
@@ -18,8 +25,7 @@ pub fn spawn_muse2api_worker(state: Arc<AppState>) {
         _ => {}
     }
 
-    let initial_conc = state.runtime_secrets().worker_concurrency.clamp(1, 16) as usize;
-    let sem = Arc::new(Semaphore::new(initial_conc));
+    let active_jobs = Arc::new(AtomicUsize::new(0));
 
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_millis(1200));
@@ -33,23 +39,25 @@ pub fn spawn_muse2api_worker(state: Arc<AppState>) {
                 }
             }
 
-            let Ok(permit) = sem.clone().try_acquire_owned() else {
+            // Live concurrency limit: changes made in SettingsTab apply immediately without restart
+            let max_conc = state.runtime_secrets().worker_concurrency.clamp(1, 16) as usize;
+            let cur = active_jobs.load(Ordering::SeqCst);
+            if cur >= max_conc {
                 continue;
-            };
+            }
 
             match state.db.claim_next_muse2api_job() {
                 Ok(Some((cmd, files))) => {
+                    active_jobs.fetch_add(1, Ordering::SeqCst);
+                    let guard = ActiveJobGuard(active_jobs.clone());
                     let st = state.clone();
                     tokio::spawn(async move {
-                        let _permit = permit;
+                        let _guard = guard;
                         process_job(st, cmd, files).await;
                     });
                 }
-                Ok(None) => {
-                    drop(permit);
-                }
+                Ok(None) => {}
                 Err(e) => {
-                    drop(permit);
                     tracing::error!("Worker claim error: {e}");
                 }
             }
