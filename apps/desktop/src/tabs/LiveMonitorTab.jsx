@@ -255,6 +255,7 @@ export default function LiveMonitorTab({
       duration: cmd.video_duration || 5,
       aspectRatio: cmd.aspect_ratio || '9:16',
       videoProvider: cmd.video_provider || 'muse',
+      rawPrompt: Boolean(cmd.raw_prompt),
     };
   };
 
@@ -362,6 +363,7 @@ export default function LiveMonitorTab({
         videoDuration: Number(draft.duration) || 5,
         aspectRatio: draft.aspectRatio || cmd.aspect_ratio || '9:16',
         videoProvider: draft.videoProvider || cmd.video_provider || 'muse',
+        rawPrompt: Boolean(draft.rawPrompt),
       });
       onToast?.(
         `Task #${cmd.id}: Đã duyệt ${draft.selectedIds.length} ảnh & bắt đầu tạo Video (${(draft.videoProvider || cmd.video_provider || 'muse').toUpperCase()})!`,
@@ -387,6 +389,7 @@ export default function LiveMonitorTab({
           video_duration: Number(draft.duration) || 5,
           aspect_ratio: draft.aspectRatio || cmd.aspect_ratio || '9:16',
           video_provider: draft.videoProvider || cmd.video_provider || 'muse',
+          raw_prompt: Boolean(draft.rawPrompt),
         };
       })
       .filter((it) => it.selected_file_ids.length > 0);
@@ -1148,6 +1151,18 @@ export default function LiveMonitorTab({
                       <option value="3:4">3:4</option>
                     </select>
                   </div>
+
+                  <label className="flex items-center gap-2 text-[11px] font-semibold text-zinc-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(activeReviewDraft?.rawPrompt)}
+                      onChange={(e) =>
+                        patchReviewDraft(activeCmd, { rawPrompt: e.target.checked })
+                      }
+                      className="accent-zinc-950"
+                    />
+                    Gửi prompt gốc (tắt câu lệnh tự chèn của Muse)
+                  </label>
 
                   <button
                     type="button"

@@ -60,6 +60,7 @@ async fn regenerate_task_images(
     image_count: Option<u32>,
     aspect_ratio: Option<String>,
     image_provider: Option<MediaProvider>,
+    raw_prompt: Option<bool>,
 ) -> Result<CommandRecord, String> {
     bridge_client::regenerate_task_images(
         &app,
@@ -69,6 +70,7 @@ async fn regenerate_task_images(
             image_count,
             aspect_ratio,
             image_provider,
+            raw_prompt,
         },
     )
     .await
@@ -83,6 +85,7 @@ async fn approve_task_video(
     video_duration: Option<u32>,
     aspect_ratio: Option<String>,
     video_provider: Option<MediaProvider>,
+    raw_prompt: Option<bool>,
 ) -> Result<CommandRecord, String> {
     bridge_client::approve_task_video(
         &app,
@@ -93,6 +96,7 @@ async fn approve_task_video(
             video_duration,
             aspect_ratio,
             video_provider,
+            raw_prompt,
         },
     )
     .await

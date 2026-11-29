@@ -99,8 +99,9 @@ export default function BatchCreateTab({
   vidPromptRef.current = globalVideoPrompt;
 
   const isMuse2Api = executionMode !== 'agent_poll';
-  const taskKind = isMuse2Api ? config.taskKind || 'image_to_video' : 'legacy_poll';
-  const isTwoStage = isMuse2Api && taskKind === 'image_to_video';
+  const rawKind = config.taskKind === 'video_only' ? 'video_only' : 'image_only';
+  const taskKind = isMuse2Api ? rawKind : 'legacy_poll';
+  const isTwoStage = false;
 
   const updateConfig = (next) => {
     setConfig(next);
@@ -395,6 +396,7 @@ export default function BatchCreateTab({
         task_kind: taskKind,
         image_provider: config.imageProvider || 'muse',
         video_provider: config.videoProvider || 'muse',
+        raw_prompt: Boolean(config.rawPrompt),
         image_prompt: it.finalImagePrompt,
         video_prompt: it.finalVideoPrompt,
         image_count: Number(config.imageCount) || 2,

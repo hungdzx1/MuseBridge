@@ -16,9 +16,10 @@ import {
 } from 'lucide-react';
 
 export const DEFAULT_PROCESSING_CONFIG = {
-  taskKind: 'image_to_video', // 'image_to_video' | 'image_only' | 'video_only'
+  taskKind: 'image_only', // 'image_only' | 'video_only'
   imageProvider: 'muse', // 'muse' | 'flow'
   videoProvider: 'muse', // 'muse' | 'flow'
+  rawPrompt: false, // true = send exact user prompt without muse2api auto Chinese wrapper
   imageCount: 2, // 1..4 images per task in Stage 1
   videoDuration: 5, // 5 | 6 | 8 | 10
   appendToPrompt: false,
@@ -35,12 +36,6 @@ export const DEFAULT_PROCESSING_CONFIG = {
 };
 
 const TASK_KINDS = [
-  {
-    id: 'image_to_video',
-    title: 'Ảnh → Duyệt → Video (2 bước)',
-    desc: 'Tạo 1–4 ảnh trước, bạn duyệt chọn nhiều ảnh rồi mới tạo video',
-    badge: 'Khuyên dùng',
-  },
   {
     id: 'image_only',
     title: 'Chỉ tạo Ảnh (Full-Res)',
@@ -314,6 +309,22 @@ export default function ProcessingConfigPanel({
               <option value={8}>8 giây</option>
               <option value={10}>10 giây</option>
             </select>
+          </div>
+        )}
+
+        {isMuse2Api && (
+          <div className="pt-1">
+            <ToggleRow
+              icon={Sparkles}
+              label="Gửi prompt gốc (tắt câu lệnh tự chèn)"
+              checked={Boolean(config.rawPrompt)}
+              onChange={(v) => patch({ rawPrompt: v })}
+            />
+            {config.rawPrompt && (
+              <div className="text-[11px] text-zinc-500 leading-snug pl-5">
+                Muse sẽ nhận đúng nguyên văn prompt bạn nhập, không tự chèn thêm câu lệnh 9:16 hay thời lượng.
+              </div>
+            )}
           </div>
         )}
       </div>

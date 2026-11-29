@@ -61,15 +61,15 @@ export default function FlowAccountsTab({ runtimeSettings, onToast }) {
 
   const handleAddToken = async (e) => {
     e.preventDefault();
-    if (!stInput.trim() && !googleCookies.trim()) {
-      onToast?.('Vui lòng nhập Session Token (ST) hoặc Google Cookies.', 'warn');
+    if (!googleCookies.trim()) {
+      onToast?.('Vui lòng dán Google Cookies (lấy từ Network → Request Headers → Cookie hoặc Cookie-Editor JSON).', 'warn');
       return;
     }
     setAdding(true);
     try {
       await api.flow2apiRequest('POST', 'tokens', {
         st: stInput.trim(),
-        google_cookies: googleCookies.trim() || null,
+        google_cookies: googleCookies.trim(),
         remark: remark.trim() || null,
         image_enabled: imageEnabled,
         video_enabled: videoEnabled,
@@ -237,31 +237,21 @@ export default function FlowAccountsTab({ runtimeSettings, onToast }) {
           <Plus className="w-4 h-4" /> Thêm tài khoản Google Flow mới
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="flex flex-col gap-2">
           <div>
             <label className="text-xs font-bold text-zinc-900 block mb-1">
-              Session Token (`__Secure-next-auth.session-token`) *
+              Google Cookies (`flow.google.com`) *
             </label>
             <textarea
-              rows={2}
-              value={stInput}
-              onChange={(e) => setStInput(e.target.value)}
-              placeholder="Dán Session Token (ST) lấy từ labs.google / flow.google.com..."
-              className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs font-mono outline-none resize-none"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-zinc-900 block mb-1">
-              Google Cookies đầy đủ (tùy chọn — để tự làm mới ST)
-            </label>
-            <textarea
-              rows={2}
+              rows={3}
               value={googleCookies}
               onChange={(e) => setGoogleCookies(e.target.value)}
-              placeholder="Cookie string đầy đủ hoặc JSON (có thể bỏ trống nếu chỉ dùng ST)..."
+              placeholder="Dán toàn bộ dòng Cookie từ F12 → Network → Request Headers → Cookie: ... (hoặc JSON từ Cookie-Editor)"
               className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs font-mono outline-none resize-none"
             />
+            <div className="text-[11px] text-zinc-500 mt-1">
+              Cách lấy nhanh (1 lần copy, không cần chọn từng dòng): mở <strong>flow.google.com</strong> → bấm <strong>F12</strong> → tab <strong>Network</strong> → bấm <strong>F5</strong> → chọn dòng đầu tiên → mục <strong>Request Headers</strong> → chuột phải vào <strong>cookie</strong> → <strong>Copy value</strong>.
+            </div>
           </div>
         </div>
 

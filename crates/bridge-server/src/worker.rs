@@ -409,7 +409,13 @@ async fn run_image_stage(
 
         let idem_key = format!("{}-r{}-i{}", cmd.id, round, idx);
         let upstream_id = match client
-            .submit_image_task(prompt, cmd.aspect_ratio.as_deref(), &refs, &idem_key)
+            .submit_image_task(
+                prompt,
+                cmd.aspect_ratio.as_deref(),
+                &refs,
+                &idem_key,
+                cmd.raw_prompt,
+            )
             .await
         {
             Ok(tid) => tid,
@@ -598,6 +604,7 @@ async fn run_video_stage(
             cmd.video_duration,
             cmd.aspect_ratio.as_deref(),
             &refs,
+            cmd.raw_prompt,
         )
         .await
     {

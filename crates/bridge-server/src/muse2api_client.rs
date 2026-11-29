@@ -92,11 +92,15 @@ impl Muse2ApiClient {
         aspect_ratio: Option<&str>,
         refs: &CategorizedRefs,
         idempotency_key: &str,
+        raw_prompt: bool,
     ) -> Result<String, String> {
         let mut map = serde_json::Map::new();
         map.insert("prompt".into(), json!(prompt));
         map.insert("model".into(), json!("muse-image"));
         map.insert("response_format".into(), json!("url"));
+        if raw_prompt {
+            map.insert("raw_prompt".into(), json!(true));
+        }
         if let Some(sz) = aspect_ratio.filter(|s| !s.trim().is_empty()) {
             map.insert("size".into(), json!(sz.trim()));
         }
@@ -158,10 +162,14 @@ impl Muse2ApiClient {
         duration: Option<u32>,
         aspect_ratio: Option<&str>,
         refs: &CategorizedRefs,
+        raw_prompt: bool,
     ) -> Result<String, String> {
         let mut map = serde_json::Map::new();
         map.insert("prompt".into(), json!(prompt));
         map.insert("model".into(), json!("muse-video"));
+        if raw_prompt {
+            map.insert("raw_prompt".into(), json!(true));
+        }
         if let Some(d) = duration {
             map.insert("duration".into(), json!(d));
         }

@@ -616,6 +616,7 @@ class ImageRequest(BaseModel):
     audios: list | None = None
     files: list | None = None
     reference_image: str | None = None
+    raw_prompt: bool = False
     async_: bool = Field(False, alias="async")
 
 
@@ -635,6 +636,7 @@ class VideoRequest(BaseModel):
     files: list | None = None
     image_url: Any = None
     reference_image: str | None = None
+    raw_prompt: bool = False
 
 
 class ChatMessage(BaseModel):
@@ -837,6 +839,8 @@ def _reference_legend(kinds: list[str]) -> str:
     return "附件对照：" + "，".join(parts)
 
 def build_image_prompt(r: ImageRequest, kinds: list[str] | None = None) -> str:
+    if getattr(r, "raw_prompt", False):
+        return r.prompt.strip()
     refs = _image_references(r)
     has_ref = bool(refs)
     kinds = kinds or ["image"] * len(refs)
@@ -1072,6 +1076,8 @@ def parse_tool_calls(text: str) -> tuple[list[dict] | None, str]:
 
 def build_video_prompt(r: VideoRequest, kinds: list[str] | None = None) -> str:
     user_prompt = r.prompt.strip()
+    if getattr(r, "raw_prompt", False):
+        return user_prompt
     ar = (r.aspect_ratio or "").strip().lower()
     sz = (r.size or "").strip().lower()
     dur = r.duration or 6

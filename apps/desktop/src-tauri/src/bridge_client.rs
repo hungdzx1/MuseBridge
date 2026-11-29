@@ -42,6 +42,8 @@ pub struct BatchInputItem {
     #[serde(default)]
     pub video_provider: Option<MediaProvider>,
     #[serde(default)]
+    pub raw_prompt: bool,
+    #[serde(default)]
     pub image_prompt: Option<String>,
     #[serde(default)]
     pub video_prompt: Option<String>,
@@ -258,6 +260,7 @@ async fn submit_single_item(
         task_kind: item.task_kind,
         image_provider: item.image_provider,
         video_provider: item.video_provider,
+        raw_prompt: item.raw_prompt,
         image_prompt: item.image_prompt.clone(),
         video_prompt: item.video_prompt.clone(),
         image_count: item.image_count,

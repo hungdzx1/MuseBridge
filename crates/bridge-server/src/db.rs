@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-const COMMAND_SELECT_COLS: &str = "id, text, source, batch_id, allowed_accounts, claimed_by, status, result, created_at, updated_at, claimed_at, execution_mode, task_kind, image_prompt, video_prompt, image_count, aspect_ratio, video_duration, selected_video_refs, progress, image_round, queue_ms, gen_ms, error_detail, failed_stage, image_provider, video_provider";
+const COMMAND_SELECT_COLS: &str = "id, text, source, batch_id, allowed_accounts, claimed_by, status, result, created_at, updated_at, claimed_at, execution_mode, task_kind, image_prompt, video_prompt, image_count, aspect_ratio, video_duration, selected_video_refs, progress, image_round, queue_ms, gen_ms, error_detail, failed_stage, image_provider, video_provider, raw_prompt";
 
 #[derive(Debug, Clone)]
 pub struct StoredFileRow {
@@ -36,6 +36,7 @@ pub struct NewCommandParams<'a> {
     pub task_kind: TaskKind,
     pub image_provider: MediaProvider,
     pub video_provider: MediaProvider,
+    pub raw_prompt: bool,
     pub image_prompt: Option<&'a str>,
     pub video_prompt: Option<&'a str>,
     pub image_count: u32,
@@ -102,7 +103,8 @@ impl Database {
                 error_detail TEXT,
                 failed_stage TEXT,
                 image_provider TEXT NOT NULL DEFAULT 'muse',
-                video_provider TEXT NOT NULL DEFAULT 'muse'
+                video_provider TEXT NOT NULL DEFAULT 'muse',
+                raw_prompt INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE INDEX IF NOT EXISTS idx_commands_status_created
@@ -177,6 +179,7 @@ impl Database {
             "ALTER TABLE commands ADD COLUMN failed_stage TEXT",
             "ALTER TABLE commands ADD COLUMN image_provider TEXT NOT NULL DEFAULT 'muse'",
             "ALTER TABLE commands ADD COLUMN video_provider TEXT NOT NULL DEFAULT 'muse'",
+            "ALTER TABLE commands ADD COLUMN raw_prompt INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE command_files ADD COLUMN stage TEXT NOT NULL DEFAULT 'input'",
             "ALTER TABLE command_files ADD COLUMN round INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE runtime_settings ADD COLUMN flow2api_url TEXT",
@@ -235,13 +238,13 @@ impl Database {
                 created_at, updated_at, claimed_at, execution_mode, task_kind,
                 image_prompt, video_prompt, image_count, aspect_ratio, video_duration,
                 selected_video_refs, progress, image_round, queue_ms, gen_ms, error_detail, failed_stage,
-                image_provider, video_provider
+                image_provider, video_provider, raw_prompt
              ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, NULL, ?6, NULL,
                 ?7, ?7, NULL, ?8, ?9,
                 ?10, ?11, ?12, ?13, ?14,
                 '[]', 0, ?15, NULL, NULL, NULL, NULL,
-                ?16, ?17
+                ?16, ?17, ?18
              )",
             params![
                 p.id,
@@ -261,6 +264,7 @@ impl Database {
                 image_round as i64,
                 p.image_provider.as_str(),
                 p.video_provider.as_str(),
+                if p.raw_prompt { 1i64 } else { 0i64 },
             ],
         )
         .map_err(|e| format!("DB insert command failed: {e}"))?;
@@ -282,6 +286,7 @@ impl Database {
             task_kind: p.task_kind,
             image_provider: p.image_provider,
             video_provider: p.video_provider,
+            raw_prompt: p.raw_prompt,
             image_prompt: p.image_prompt.map(str::to_string),
             video_prompt: p.video_prompt.map(str::to_string),
             image_count,
@@ -685,17 +690,19 @@ impl Database {
                  aspect_ratio = ?3,
                  image_round = ?4,
                  image_provider = ?5,
+                 raw_prompt = COALESCE(?6, raw_prompt),
                  progress = 0,
                  error_detail = NULL,
                  failed_stage = NULL,
-                 updated_at = ?6
-             WHERE id = ?7",
+                 updated_at = ?7
+             WHERE id = ?8",
             params![
                 next_prompt,
                 next_count,
                 next_ratio,
                 next_round,
                 next_provider,
+                req.raw_prompt.map(|b| if b { 1i64 } else { 0i64 }),
                 now,
                 id
             ],
@@ -822,17 +829,19 @@ impl Database {
                  video_duration = ?3,
                  aspect_ratio = ?4,
                  video_provider = ?5,
+                 raw_prompt = COALESCE(?6, raw_prompt),
                  progress = 0,
                  error_detail = NULL,
                  failed_stage = NULL,
-                 updated_at = ?6
-             WHERE id = ?7",
+                 updated_at = ?7
+             WHERE id = ?8",
             params![
                 refs_json,
                 next_video_prompt,
                 next_duration,
                 next_ratio,
                 next_video_provider,
+                req.raw_prompt.map(|b| if b { 1i64 } else { 0i64 }),
                 now,
                 id
             ],
@@ -1422,6 +1431,7 @@ fn row_to_command(r: &rusqlite::Row) -> rusqlite::Result<CommandRecord> {
     let selected_video_refs: Vec<String> = serde_json::from_str(&selected_json).unwrap_or_default();
     let img_prov_str: Option<String> = r.get(25).ok().flatten();
     let vid_prov_str: Option<String> = r.get(26).ok().flatten();
+    let raw_prompt_int: i64 = r.get::<_, Option<i64>>(27).ok().flatten().unwrap_or(0);
 
     Ok(CommandRecord {
         id: r.get(0)?,
@@ -1446,6 +1456,7 @@ fn row_to_command(r: &rusqlite::Row) -> rusqlite::Result<CommandRecord> {
             .as_deref()
             .and_then(MediaProvider::from_str)
             .unwrap_or(MediaProvider::Muse),
+        raw_prompt: raw_prompt_int != 0,
         image_prompt: r.get(13)?,
         video_prompt: r.get(14)?,
         image_count: r.get::<_, i64>(15)?.clamp(1, 4) as u32,

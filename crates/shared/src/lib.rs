@@ -230,6 +230,8 @@ pub struct CommandRecord {
     pub image_provider: MediaProvider,
     #[serde(default)]
     pub video_provider: MediaProvider,
+    #[serde(default)]
+    pub raw_prompt: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -274,6 +276,8 @@ pub struct CreateCommandRequest {
     #[serde(default)]
     pub video_provider: Option<MediaProvider>,
     #[serde(default)]
+    pub raw_prompt: bool,
+    #[serde(default)]
     pub image_prompt: Option<String>,
     #[serde(default)]
     pub video_prompt: Option<String>,
@@ -297,6 +301,8 @@ pub struct RegenerateImagesRequest {
     pub aspect_ratio: Option<String>,
     #[serde(default)]
     pub image_provider: Option<MediaProvider>,
+    #[serde(default)]
+    pub raw_prompt: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -310,6 +316,8 @@ pub struct ApproveVideoRequest {
     pub aspect_ratio: Option<String>,
     #[serde(default)]
     pub video_provider: Option<MediaProvider>,
+    #[serde(default)]
+    pub raw_prompt: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -324,6 +332,8 @@ pub struct BatchApproveVideoItem {
     pub aspect_ratio: Option<String>,
     #[serde(default)]
     pub video_provider: Option<MediaProvider>,
+    #[serde(default)]
+    pub raw_prompt: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

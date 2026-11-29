@@ -111,6 +111,7 @@ pub async fn create_command(
         task_kind,
         image_provider: payload.image_provider.unwrap_or(MediaProvider::Muse),
         video_provider: payload.video_provider.unwrap_or(MediaProvider::Muse),
+        raw_prompt: payload.raw_prompt,
         image_prompt,
         video_prompt,
         image_count: payload.image_count.unwrap_or(1),
@@ -376,6 +377,7 @@ pub async fn batch_approve_video(
             video_duration: item.video_duration,
             aspect_ratio: item.aspect_ratio,
             video_provider: item.video_provider,
+            raw_prompt: item.raw_prompt,
         };
         match state.db.approve_video(&item.command_id, &req) {
             Ok(Some((cmd, files))) => {

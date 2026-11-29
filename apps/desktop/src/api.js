@@ -15,13 +15,21 @@ export const api = {
     invoke('download_output', { downloadUrl, filename }),
 
   // 2-stage workflow & history cleanup
-  regenerateTaskImages: ({ commandId, imagePrompt, imageCount, aspectRatio, imageProvider }) =>
+  regenerateTaskImages: ({
+    commandId,
+    imagePrompt,
+    imageCount,
+    aspectRatio,
+    imageProvider,
+    rawPrompt,
+  }) =>
     invoke('regenerate_task_images', {
       commandId,
       imagePrompt: imagePrompt ?? null,
       imageCount: imageCount ?? null,
       aspectRatio: aspectRatio ?? null,
       imageProvider: imageProvider ?? null,
+      rawPrompt: rawPrompt ?? null,
     }),
   approveTaskVideo: ({
     commandId,
@@ -30,6 +38,7 @@ export const api = {
     videoDuration,
     aspectRatio,
     videoProvider,
+    rawPrompt,
   }) =>
     invoke('approve_task_video', {
       commandId,
@@ -38,6 +47,7 @@ export const api = {
       videoDuration: videoDuration ?? null,
       aspectRatio: aspectRatio ?? null,
       videoProvider: videoProvider ?? null,
+      rawPrompt: rawPrompt ?? null,
     }),
   batchApproveTaskVideos: (items) => invoke('batch_approve_task_videos', { items }),
   retryTask: (commandId) => invoke('retry_task', { commandId }),

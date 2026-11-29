@@ -17,24 +17,30 @@ import {
   Sun,
   Moon,
   Sparkles,
+  GitBranch,
+  Image as ImageIcon,
+  Film,
 } from 'lucide-react';
 import { api } from './api.js';
-import BatchCreateTab from './tabs/BatchCreateTab.jsx';
+import ImageToVideoPipelineTab from './tabs/ImageToVideoPipelineTab.jsx';
+import SingleStagePipelineTab from './tabs/SingleStagePipelineTab.jsx';
 import LiveMonitorTab from './tabs/LiveMonitorTab.jsx';
 import AccountsTab from './tabs/AccountsTab.jsx';
 import FlowAccountsTab from './tabs/FlowAccountsTab.jsx';
 import SettingsTab from './tabs/SettingsTab.jsx';
 
 const TABS = [
-  { id: 'batch', label: 'Tạo Hàng Loạt', icon: Layers },
-  { id: 'monitor', label: 'Duyệt Ảnh & Lịch Sử', icon: Clock },
+  { id: 'pipeline', label: 'Ảnh → Duyệt → Video', icon: GitBranch },
+  { id: 'create_image', label: 'Tạo Ảnh', icon: ImageIcon },
+  { id: 'create_video', label: 'Tạo Video', icon: Film },
+  { id: 'monitor', label: 'Lịch Sử Ảnh & Video', icon: Clock },
   { id: 'accounts', label: 'Tài Khoản Muse', icon: Users },
   { id: 'flow', label: 'Tài Khoản Flow', icon: Sparkles },
   { id: 'settings', label: 'Cài Đặt Bridge', icon: Settings },
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('batch');
+  const [activeTab, setActiveTab] = useState('pipeline');
   const [settings, setSettings] = useState({
     bridge_url: 'http://127.0.0.1:8080',
     bridge_token: '',
@@ -236,13 +242,13 @@ export default function App() {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             const badge =
-              tab.id === 'monitor'
+              tab.id === 'pipeline'
                 ? counts.awaiting_review > 0
                   ? `${counts.awaiting_review} duyệt`
-                  : commands.length > 0
-                    ? commands.length
-                    : null
-                : null;
+                  : null
+                : tab.id === 'monitor' && commands.length > 0
+                  ? commands.length
+                  : null;
 
             return (
               <button
@@ -261,7 +267,7 @@ export default function App() {
                 {badge !== null && (
                   <span
                     className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      tab.id === 'monitor' && counts.awaiting_review > 0
+                      tab.id === 'pipeline' && counts.awaiting_review > 0
                         ? 'bg-amber-400 text-zinc-950'
                         : active
                           ? 'bg-zinc-900 text-white'
@@ -332,7 +338,7 @@ export default function App() {
         <header className="h-14 shrink-0 px-6 flex items-center justify-end gap-2.5 border-b border-zinc-100">
           {counts.awaiting_review > 0 && (
             <button
-              onClick={() => setActiveTab('monitor')}
+              onClick={() => setActiveTab('pipeline')}
               className="px-3 py-1.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
             >
               <Eye className="w-3.5 h-3.5" /> {counts.awaiting_review} Task chờ duyệt ảnh
@@ -405,19 +411,33 @@ export default function App() {
 
         {/* Active Tab Content */}
         <main className="flex-1 min-w-0 min-h-0 px-6 py-4 overflow-hidden">
-          {activeTab === 'batch' && (
-            <BatchCreateTab
-              accounts={accounts}
+          {activeTab === 'pipeline' && (
+            <ImageToVideoPipelineTab
+              commands={commands}
               prompts={prompts}
-              onPromptsChange={setPrompts}
-              bridgeUrl={settings.bridge_url}
-              bridgeStopped={bridgeControl.stop_poll}
-              executionMode={runtimeSettings.execution_mode}
-              onWakeBridge={handleResumeBridge}
-              onSubmitted={() => {
-                refreshCommands();
-              }}
-              onOpenMonitor={() => setActiveTab('monitor')}
+              onRefresh={refreshCommands}
+              onToast={showToast}
+            />
+          )}
+
+          {activeTab === 'create_image' && (
+            <SingleStagePipelineTab
+              key="create_image"
+              mode="image"
+              commands={commands}
+              prompts={prompts}
+              onRefresh={refreshCommands}
+              onToast={showToast}
+            />
+          )}
+
+          {activeTab === 'create_video' && (
+            <SingleStagePipelineTab
+              key="create_video"
+              mode="video"
+              commands={commands}
+              prompts={prompts}
+              onRefresh={refreshCommands}
               onToast={showToast}
             />
           )}
