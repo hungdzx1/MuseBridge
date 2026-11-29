@@ -52,6 +52,7 @@ impl CommandStatus {
 #[serde(rename_all = "snake_case")]
 pub enum ExecutionMode {
     #[default]
+    #[serde(rename = "muse2api", alias = "muse2_api")]
     Muse2Api,
     AgentPoll,
 }
@@ -133,6 +134,7 @@ impl FileDirection {
 pub enum FileStage {
     #[default]
     Input,
+    #[serde(rename = "stage1_image")]
     Stage1Image,
     OutputVideo,
     Output,
