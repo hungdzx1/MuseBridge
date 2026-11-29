@@ -43,13 +43,17 @@ pub fn spawn_muse2api_worker(state: Arc<AppState>) {
             }
 
             // Live concurrency limit: changes made in SettingsTab apply immediately without restart
-            let max_conc = state.runtime_secrets().worker_concurrency.clamp(1, 16) as usize;
+            let sec = state.runtime_secrets();
+            let max_conc = sec.worker_concurrency.clamp(1, 16) as usize;
             let cur = active_jobs.load(Ordering::SeqCst);
             if cur >= max_conc {
                 continue;
             }
 
-            match state.db.claim_next_muse2api_job() {
+            let flow_url_lower = sec.flow2api_url.trim().to_ascii_lowercase();
+            let include_flow = !flow_url_lower.is_empty() && flow_url_lower != "local";
+
+            match state.db.claim_next_muse2api_job(include_flow) {
                 Ok(Some((cmd, files))) => {
                     active_jobs.fetch_add(1, Ordering::SeqCst);
                     let guard = ActiveJobGuard(active_jobs.clone());

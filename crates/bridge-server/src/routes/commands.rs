@@ -469,6 +469,98 @@ pub async fn delete_command_file(
     }
 }
 
+#[derive(Debug, Deserialize)]
+pub struct FlowProgressRequest {
+    pub progress: u32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FlowFinishRequest {
+    pub stage: String, // "image" | "video"
+    pub ok: bool,
+    #[serde(default)]
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub gen_ms: Option<u64>,
+}
+
+pub async fn claim_flow_job(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    if let Ok(bs) = state.db.get_bridge_state(86400 * 30) {
+        if !bs.active || bs.stop_poll {
+            return (StatusCode::OK, Json(serde_json::json!({ "command": null }))).into_response();
+        }
+    }
+    match state.db.claim_next_local_flow_job() {
+        Ok(Some((cmd, files))) => {
+            let signed = attach_signed_files(cmd, files, |f| state.storage.create_download_url(f));
+            (StatusCode::OK, Json(serde_json::json!({ "command": signed }))).into_response()
+        }
+        Ok(None) => (StatusCode::OK, Json(serde_json::json!({ "command": null }))).into_response(),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+pub async fn flow_progress(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(payload): Json<FlowProgressRequest>,
+) -> impl IntoResponse {
+    let _ = state
+        .db
+        .update_worker_progress(&id, payload.progress.clamp(1, 99), Some("flow2api-local"));
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
+}
+
+pub async fn flow_finish(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(payload): Json<FlowFinishRequest>,
+) -> impl IntoResponse {
+    let stage = payload.stage.trim().to_ascii_lowercase();
+    if !payload.ok {
+        let msg = payload
+            .error
+            .unwrap_or_else(|| "flow2api local báo lỗi không xác định".to_string());
+        let _ = state.db.fail_worker_stage(&id, &stage, &msg);
+        return (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response();
+    }
+
+    if stage == "image" {
+        let next_status = match state.db.get_command(&id) {
+            Ok(Some((cmd, _))) if cmd.task_kind == TaskKind::ImageToVideo => {
+                CommandStatus::AwaitingReview
+            }
+            _ => CommandStatus::Done,
+        };
+        let summary = payload
+            .summary
+            .unwrap_or_else(|| "Đã tạo xong ảnh bằng Flow (Local).".to_string());
+        let _ = state.db.finish_image_stage(
+            &id,
+            next_status,
+            &summary,
+            Some(0),
+            payload.gen_ms,
+            Some("flow2api-local"),
+        );
+    } else {
+        let summary = payload
+            .summary
+            .unwrap_or_else(|| "Đã tạo xong video bằng Flow (Local).".to_string());
+        let _ = state.db.finish_video_stage(
+            &id,
+            &summary,
+            Some(0),
+            payload.gen_ms,
+            Some("flow2api-local"),
+        );
+    }
+
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
+}
+
 pub async fn clear_history(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<ClearHistoryRequest>,

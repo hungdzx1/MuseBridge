@@ -29,7 +29,7 @@ export default function SettingsTab({
     muse2api_url: runtimeSettings?.muse2api_url || 'http://muse2api:18610',
     muse2api_key: '',
     muse2api_key_set: runtimeSettings?.muse2api_key_set || false,
-    flow2api_url: runtimeSettings?.flow2api_url || 'http://flow2api:8000',
+    flow2api_url: runtimeSettings?.flow2api_url || 'local',
     flow2api_key: '',
     flow2api_key_set: runtimeSettings?.flow2api_key_set || false,
     flow2api_admin_user: runtimeSettings?.flow2api_admin_user || 'admin',
@@ -351,13 +351,13 @@ export default function SettingsTab({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-bold text-zinc-900 block mb-1">
-                URL `flow2api` (Railway / Docker / VPS)
+                URL `flow2api` (nhập `local` để chạy tự động ngay trên máy này)
               </label>
               <input
                 type="text"
                 value={rtForm.flow2api_url}
                 onChange={(e) => setRtForm({ ...rtForm, flow2api_url: e.target.value })}
-                placeholder="http://flow2api:8000 hoặc https://flow2api-xxx.up.railway.app"
+                placeholder="local (khuyên dùng) hoặc https://flow2api-xxx.up.railway.app"
                 className="w-full bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs font-mono outline-none"
               />
             </div>

@@ -52,7 +52,7 @@ export default function App() {
     execution_mode: 'muse2api',
     muse2api_url: 'http://muse2api:18610',
     muse2api_key_set: false,
-    flow2api_url: 'http://flow2api:8000',
+    flow2api_url: 'local',
     flow2api_key_set: false,
     flow2api_admin_user: 'admin',
     flow2api_admin_pass_set: false,

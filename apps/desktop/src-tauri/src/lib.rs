@@ -1,6 +1,7 @@
 mod accounts;
 mod bridge_client;
 mod config;
+mod local_flow;
 mod onboarding;
 mod prompts;
 
@@ -164,7 +165,25 @@ async fn flow2api_request(
     path: String,
     body: Option<Value>,
 ) -> Result<Value, String> {
-    bridge_client::flow2api_request(&app, &method, &path, body).await
+    // Always prefer local auto-started flow2api on 127.0.0.1:8000;
+    // only proxy via Bridge Server if runtime flow2api_url is explicitly set to a remote URL.
+    let use_remote = bridge_client::get_runtime_settings(&app)
+        .await
+        .ok()
+        .map(|rt| {
+            let u = rt.flow2api_url.trim().to_ascii_lowercase();
+            !u.is_empty()
+                && u != "local"
+                && !u.contains("127.0.0.1")
+                && !u.contains("localhost")
+        })
+        .unwrap_or(false);
+
+    if use_remote {
+        bridge_client::flow2api_request(&app, &method, &path, body).await
+    } else {
+        local_flow::local_flow2api_request(&method, &path, body).await
+    }
 }
 
 #[tauri::command]
@@ -291,9 +310,15 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            local_flow::start_local_flow2api();
+            local_flow::spawn_local_flow_worker(app.handle().clone());
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { .. } = event {
+                    local_flow::stop_local_flow2api();
                     let app = window.app_handle().clone();
                     let _ = tauri::async_runtime::block_on(async move {
                         let _ = tokio::time::timeout(

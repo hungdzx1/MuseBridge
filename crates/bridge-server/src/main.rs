@@ -97,6 +97,10 @@ async fn main() {
             post(routes::commands::batch_approve_video),
         )
         .route(
+            "/commands/claim-flow-job",
+            post(routes::commands::claim_flow_job),
+        )
+        .route(
             "/commands/clear-history",
             post(routes::commands::clear_history),
         )
@@ -106,6 +110,14 @@ async fn main() {
         )
         .route("/commands/{id}/start", post(routes::commands::start_command))
         .route("/commands/{id}/claim", post(routes::commands::claim_command))
+        .route(
+            "/commands/{id}/flow-progress",
+            post(routes::commands::flow_progress),
+        )
+        .route(
+            "/commands/{id}/flow-finish",
+            post(routes::commands::flow_finish),
+        )
         .route(
             "/commands/{id}/upload-url",
             post(routes::commands::create_upload_url),

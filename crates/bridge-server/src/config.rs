@@ -94,7 +94,7 @@ impl AppConfig {
         let muse2api_key = env::var("MUSE2API_KEY").unwrap_or_default();
 
         let flow2api_url = env::var("FLOW2API_URL")
-            .unwrap_or_else(|_| "http://127.0.0.1:8000".to_string())
+            .unwrap_or_else(|_| "local".to_string())
             .trim()
             .trim_end_matches('/')
             .to_string();
