@@ -9,6 +9,9 @@ import {
   CheckCircle2,
   AlertCircle,
   Clock,
+  HardDrive,
+  ExternalLink,
+  Zap,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -80,17 +83,59 @@ export default function SettingsTab({
       .catch(() => {});
   }, []);
 
+  const [savingLocal, setSavingLocal] = useState(false);
+
   const handleSave = async (e) => {
     e.preventDefault();
+    setSavingLocal(true);
     try {
+      const dataDirChanged =
+        (form.local_data_dir || '').trim() !== (settings.local_data_dir || '').trim() ||
+        (form.bridge_token || '').trim() !== (settings.bridge_token || '').trim() ||
+        (form.local_muse2api_key || '').trim() !== (settings.local_muse2api_key || '').trim();
+
       const saved = await api.saveSettings({
         ...form,
         poll_interval_sec: Number(form.poll_interval_sec) || 6,
       });
       onSaved?.(saved);
-      onToast?.('Đã lưu cấu hình kết nối Desktop!', 'success');
+
+      if (saved.local_mode && dataDirChanged) {
+        await api.restartLocalService('bridge').catch(() => {});
+        onToast?.('Đã lưu cấu hình & tự khởi động lại Bridge Server với thư mục lưu mới!', 'success');
+      } else {
+        onToast?.('Đã lưu cấu hình kết nối Desktop!', 'success');
+      }
     } catch (err) {
       onToast?.(String(err), 'error');
+    } finally {
+      setSavingLocal(false);
+    }
+  };
+
+  const handleSwitchToLocal100 = async () => {
+    setSavingLocal(true);
+    try {
+      const next = {
+        ...form,
+        local_mode: true,
+        auto_start_local: true,
+        bridge_url: 'http://127.0.0.1:8080',
+        bridge_token: form.bridge_token?.trim() || 'local_muse_bridge_token_2026',
+        poll_interval_sec: Number(form.poll_interval_sec) || 6,
+      };
+      const saved = await api.saveSettings(next);
+      setForm(saved);
+      onSaved?.(saved);
+      await api.startAllLocalServices();
+      onToast?.(
+        'Đã chuyển sang chế độ Local 100% và đang khởi chạy Bridge + Muse2API + Flow2API!',
+        'success'
+      );
+    } catch (err) {
+      onToast?.(String(err), 'error');
+    } finally {
+      setSavingLocal(false);
     }
   };
 
@@ -228,16 +273,158 @@ export default function SettingsTab({
     }
   };
 
+  const handlePickLocalDataDir = async () => {
+    const dir = await api.pickOutputFolder();
+    if (dir && typeof dir === 'string') {
+      setForm((prev) => ({ ...prev, local_data_dir: dir }));
+    }
+  };
+
   return (
     <div className="h-full overflow-y-auto pr-1 max-w-3xl flex flex-col gap-5 pb-6">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight text-zinc-950">
-          Cài Đặt Bridge & muse2api
+          Cài Đặt Local, Thư Mục & Bridge
         </h1>
         <p className="text-xs text-zinc-500 mt-0.5">
-          Kết nối Desktop App tới Bridge Server, chọn chế độ chạy <strong>muse2api</strong> (mặc định) hoặc <strong>Agent Poll</strong> dự phòng, và tùy chỉnh URL muse2api bên ngoài nếu cần.
+          Chạy 100% trên máy (không cần Railway / Cloudinary), tùy chọn thư mục lưu trữ dữ liệu & tải về, hoặc kết nối Bridge Server bên ngoài.
         </p>
       </div>
+
+      {/* SECTION 0: 100% LOCAL MODE & STORAGE FOLDERS */}
+      <form
+        onSubmit={handleSave}
+        className="bg-[#FAFAFA] border border-zinc-200 rounded-2xl p-5 flex flex-col gap-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-extrabold text-zinc-950 flex items-center gap-2">
+            <HardDrive className="w-4 h-4" /> Chế độ Local 100% & Thư mục lưu trữ
+          </h2>
+          <button
+            type="button"
+            disabled={savingLocal}
+            onClick={handleSwitchToLocal100}
+            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {savingLocal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
+            Kích hoạt Local 100% ngay
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white border border-zinc-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.local_mode ?? true}
+              onChange={(e) => setForm({ ...form, local_mode: e.target.checked })}
+              className="mt-0.5 accent-zinc-950"
+            />
+            <div>
+              <div className="text-xs font-bold text-zinc-900">Chạy Local 100%</div>
+              <div className="text-[11px] text-zinc-500">
+                Lưu trực tiếp ảnh/video lên ổ cứng (không dùng Cloudinary hay Railway).
+              </div>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white border border-zinc-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.auto_start_local ?? true}
+              onChange={(e) => setForm({ ...form, auto_start_local: e.target.checked })}
+              className="mt-0.5 accent-zinc-950"
+            />
+            <div>
+              <div className="text-xs font-bold text-zinc-900">Tự khởi chạy khi mở App</div>
+              <div className="text-[11px] text-zinc-500">
+                Tự bật Bridge + Muse2API + Flow2API khi mở app và tự tắt sạch khi đóng.
+              </div>
+            </div>
+          </label>
+        </div>
+
+        {/* Folder 1: Server Data (DB + Generated Media) */}
+        <div>
+          <label className="text-xs font-bold text-zinc-900 block mb-1">
+            1. Thư mục lưu dữ liệu Server (Ảnh/Video gốc & Database SQLite)
+          </label>
+          <p className="text-[11px] text-zinc-500 mb-1.5">
+            Chứa <code>bridge.db</code> và thư mục <code>files/</code>. Đổi thư mục và bấm Lưu sẽ tự khởi động lại Bridge Server.
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={form.local_data_dir || ''}
+              onChange={(e) => setForm({ ...form, local_data_dir: e.target.value })}
+              placeholder="C:\Users\...\Documents\MuseBridge_Data"
+              className="flex-1 bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs text-zinc-900 outline-none font-mono"
+            />
+            <button
+              type="button"
+              onClick={handlePickLocalDataDir}
+              title="Chọn thư mục dữ liệu Server"
+              className="px-3 py-2 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" /> Chọn
+            </button>
+            {form.local_data_dir && (
+              <button
+                type="button"
+                onClick={() => api.openLocalPath(form.local_data_dir).catch(() => {})}
+                title="Mở thư mục trong Explorer"
+                className="px-2.5 py-2 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Folder 2: User Downloads */}
+        <div>
+          <label className="text-xs font-bold text-zinc-900 block mb-1">
+            2. Thư mục tải về (khi bấm nút Tải về trên Ảnh/Video)
+          </label>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={form.output_dir || ''}
+              onChange={(e) => setForm({ ...form, output_dir: e.target.value })}
+              placeholder="C:\Users\...\Desktop\MuseBridge_Output"
+              className="flex-1 bg-white border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-2 text-xs text-zinc-900 outline-none font-mono"
+            />
+            <button
+              type="button"
+              onClick={handlePickOutput}
+              title="Chọn thư mục tải về"
+              className="px-3 py-2 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" /> Chọn
+            </button>
+            {form.output_dir && (
+              <button
+                type="button"
+                onClick={() => api.openLocalPath(form.output_dir).catch(() => {})}
+                title="Mở thư mục trong Explorer"
+                className="px-2.5 py-2 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={savingLocal}
+            className="px-4 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {savingLocal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            Lưu cài đặt Local & Thư mục
+          </button>
+        </div>
+      </form>
 
       {/* SECTION 1: EXECUTION MODE & MUSE2API SERVER CONFIG */}
       <form

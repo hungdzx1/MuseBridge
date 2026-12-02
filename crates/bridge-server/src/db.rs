@@ -1620,6 +1620,9 @@ mod tests {
                 allowed_accounts: &[],
                 execution_mode: ExecutionMode::Muse2Api,
                 task_kind: TaskKind::ImageToVideo,
+                image_provider: MediaProvider::Muse,
+                video_provider: MediaProvider::Muse,
+                raw_prompt: false,
                 image_prompt: Some("chụp studio"),
                 video_prompt: Some("xoay 360"),
                 image_count: 2,
@@ -1639,6 +1642,9 @@ mod tests {
                 allowed_accounts: &[],
                 execution_mode: ExecutionMode::Muse2Api,
                 task_kind: TaskKind::ImageToVideo,
+                image_provider: MediaProvider::Muse,
+                video_provider: MediaProvider::Muse,
+                raw_prompt: false,
                 image_prompt: Some("b"),
                 video_prompt: None,
                 image_count: 1,
@@ -1705,6 +1711,8 @@ mod tests {
                     image_prompt: Some("chụp studio ánh nắng".into()),
                     image_count: Some(2),
                     aspect_ratio: None,
+                    image_provider: None,
+                    raw_prompt: None,
                 },
             )
             .unwrap()
@@ -1738,6 +1746,8 @@ mod tests {
                 video_prompt: Some("test".into()),
                 video_duration: Some(6),
                 aspect_ratio: Some("9:16".into()),
+                video_provider: None,
+                raw_prompt: None,
             },
         );
         assert!(matches!(cross_err, Err(StageActionError::InvalidFileOwner(_))));
@@ -1751,6 +1761,8 @@ mod tests {
                     video_prompt: Some("chuyển cảnh mượt".into()),
                     video_duration: Some(8),
                     aspect_ratio: Some("16:9".into()),
+                    video_provider: None,
+                    raw_prompt: None,
                 },
             )
             .unwrap()

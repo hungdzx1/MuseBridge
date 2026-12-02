@@ -68,6 +68,50 @@ function makeDraft(mode, filePaths = []) {
   };
 }
 
+function LocalVideoThumb({ filePath, name }) {
+  const [thumbPath, setThumbPath] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setThumbPath(null);
+    setFailed(false);
+    api
+      .prepareLocalVideoThumb(filePath)
+      .then((jpg) => {
+        if (alive && jpg) setThumbPath(jpg);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [filePath]);
+
+  return (
+    <div className="relative w-full h-full bg-zinc-900 flex items-center justify-center overflow-hidden">
+      {thumbPath ? (
+        <img
+          src={api.toAssetUrl(thumbPath)}
+          alt={name}
+          className="w-full h-full object-cover"
+        />
+      ) : failed ? (
+        <div className="flex flex-col items-center justify-center text-zinc-300 gap-1 p-2 text-center">
+          <Film className="w-6 h-6 text-zinc-400" />
+          <span className="text-[10px] truncate w-full">{name}</span>
+        </div>
+      ) : (
+        <Loader2 className="w-5 h-5 text-zinc-400 animate-spin" />
+      )}
+      <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-bold flex items-center gap-0.5">
+        <Play className="w-2.5 h-2.5 fill-current" /> VIDEO
+      </span>
+    </div>
+  );
+}
+
 export default function SingleStagePipelineTab({
   mode = 'video', // 'image' | 'video'
   commands = [],
@@ -396,7 +440,7 @@ export default function SingleStagePipelineTab({
     const name = fp.split(/[\\/]/).pop() || fp;
     const kind = classifyKind(name);
     if (kind === 'video') {
-      return <video src={api.toAssetUrl(fp)} muted className="w-full h-full object-cover" />;
+      return <LocalVideoThumb filePath={fp} name={name} />;
     }
     if (kind === 'image') {
       return <img src={api.toAssetUrl(fp)} alt={name} className="w-full h-full object-cover" />;

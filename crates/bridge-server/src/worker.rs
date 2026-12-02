@@ -432,11 +432,13 @@ async fn run_image_stage(
         let deadline = Instant::now() + Duration::from_secs(900);
         let mut completed_poll = None;
         let mut last_err = None;
+        let mut consecutive_poll_errors = 0u32;
 
         while Instant::now() < deadline {
             tokio::time::sleep(Duration::from_secs(3)).await;
             match client.poll_image_task(&upstream_id).await {
                 Ok(poll) => {
+                    consecutive_poll_errors = 0;
                     if let Some(ref acc) = poll.account {
                         last_account = Some(acc.clone());
                     }
@@ -460,7 +462,17 @@ async fn run_image_stage(
                     }
                 }
                 Err(e) => {
-                    tracing::warn!("Image poll transient error for {}: {e}", cmd.id);
+                    consecutive_poll_errors += 1;
+                    tracing::warn!(
+                        "Image poll transient error ({consecutive_poll_errors}) for {}: {e}",
+                        cmd.id
+                    );
+                    if e.contains("404") || consecutive_poll_errors >= 10 {
+                        last_err = Some(format!(
+                            "Mất kết nối hoặc không tìm thấy task trên muse2api (có thể dịch vụ đã khởi động lại): {e}"
+                        ));
+                        break;
+                    }
                 }
             }
         }
@@ -623,11 +635,13 @@ async fn run_video_stage(
     let mut completed_poll = None;
     let mut last_err = None;
     let mut last_account: Option<String> = None;
+    let mut consecutive_poll_errors: u32 = 0;
 
     while Instant::now() < deadline {
         tokio::time::sleep(Duration::from_secs(4)).await;
         match client.poll_video_task(&upstream_id).await {
             Ok(poll) => {
+                consecutive_poll_errors = 0;
                 if let Some(ref acc) = poll.account {
                     last_account = Some(acc.clone());
                 }
@@ -649,7 +663,14 @@ async fn run_video_stage(
                 }
             }
             Err(e) => {
-                tracing::warn!("Video poll transient error for {}: {e}", cmd.id);
+                consecutive_poll_errors += 1;
+                tracing::warn!("Video poll error ({consecutive_poll_errors}) for {}: {e}", cmd.id);
+                if e.contains("404") || consecutive_poll_errors >= 10 {
+                    last_err = Some(format!(
+                        "Mất kết nối hoặc task không còn trên muse2api ({e})"
+                    ));
+                    break;
+                }
             }
         }
     }

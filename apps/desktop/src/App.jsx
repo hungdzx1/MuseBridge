@@ -20,6 +20,7 @@ import {
   GitBranch,
   Image as ImageIcon,
   Film,
+  Terminal,
 } from 'lucide-react';
 import { api } from './api.js';
 import ImageToVideoPipelineTab from './tabs/ImageToVideoPipelineTab.jsx';
@@ -27,6 +28,7 @@ import SingleStagePipelineTab from './tabs/SingleStagePipelineTab.jsx';
 import LiveMonitorTab from './tabs/LiveMonitorTab.jsx';
 import AccountsTab from './tabs/AccountsTab.jsx';
 import FlowAccountsTab from './tabs/FlowAccountsTab.jsx';
+import LogsTab from './tabs/LogsTab.jsx';
 import SettingsTab from './tabs/SettingsTab.jsx';
 
 const TABS = [
@@ -36,6 +38,7 @@ const TABS = [
   { id: 'monitor', label: 'Lịch Sử Ảnh & Video', icon: Clock },
   { id: 'accounts', label: 'Tài Khoản Muse', icon: Users },
   { id: 'flow', label: 'Tài Khoản Flow', icon: Sparkles },
+  { id: 'logs', label: 'Logs Hệ Thống', icon: Terminal },
   { id: 'settings', label: 'Cài Đặt Bridge', icon: Settings },
 ];
 
@@ -63,6 +66,7 @@ export default function App() {
   const [commands, setCommands] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [prompts, setPrompts] = useState([]);
+  const [servicesStatus, setServicesStatus] = useState([]);
   const [toast, setToast] = useState(null);
   const [theme, setTheme] = useState(() => {
     try {
@@ -129,6 +133,36 @@ export default function App() {
       // ignore
     }
   }, []);
+
+  const refreshServicesStatus = useCallback(async () => {
+    try {
+      const list = await api.getLocalServicesStatus();
+      if (Array.isArray(list)) setServicesStatus(list);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshServicesStatus();
+    let unlistenStatus = null;
+    api
+      .onServiceStatus((info) => {
+        if (!info?.id) return;
+        setServicesStatus((prev) => {
+          const exists = prev.some((s) => s.id === info.id);
+          if (exists) return prev.map((s) => (s.id === info.id ? info : s));
+          return [...prev, info];
+        });
+      })
+      .then((fn) => {
+        unlistenStatus = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (typeof unlistenStatus === 'function') unlistenStatus();
+    };
+  }, [refreshServicesStatus]);
 
   useEffect(() => {
     (async () => {
@@ -241,6 +275,8 @@ export default function App() {
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
+            const runningServices = servicesStatus.filter((s) => s.status === 'running').length;
+            const errorServices = servicesStatus.filter((s) => s.status === 'error').length;
             const badge =
               tab.id === 'pipeline'
                 ? counts.awaiting_review > 0
@@ -248,7 +284,11 @@ export default function App() {
                   : null
                 : tab.id === 'monitor' && commands.length > 0
                   ? commands.length
-                  : null;
+                  : tab.id === 'logs' && servicesStatus.length > 0
+                    ? errorServices > 0
+                      ? `${errorServices} lỗi`
+                      : `${runningServices}/${servicesStatus.length}`
+                    : null;
 
             return (
               <button
@@ -466,6 +506,14 @@ export default function App() {
           {activeTab === 'flow' && (
             <FlowAccountsTab
               runtimeSettings={runtimeSettings}
+              onToast={showToast}
+            />
+          )}
+
+          {activeTab === 'logs' && (
+            <LogsTab
+              servicesStatus={servicesStatus}
+              onRefreshStatus={refreshServicesStatus}
               onToast={showToast}
             />
           )}

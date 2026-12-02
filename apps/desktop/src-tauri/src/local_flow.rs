@@ -3,9 +3,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use muse_shared::{CommandRecord, CommandStatus, FileDirection, FileStage, UploadUrlRequest, UploadUrlResponse};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use tokio::sync::Mutex as AsyncMutex;
@@ -15,116 +13,19 @@ const DEFAULT_FLOW_API_KEY: &str = "han1234";
 const DEFAULT_FLOW_ADMIN_USER: &str = "admin";
 const DEFAULT_FLOW_ADMIN_PASS: &str = "admin";
 
-static FLOW_CHILD: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
 static LOCAL_ADMIN_TOKEN: OnceLock<AsyncMutex<String>> = OnceLock::new();
-
-fn child_slot() -> &'static Mutex<Option<Child>> {
-    FLOW_CHILD.get_or_init(|| Mutex::new(None))
-}
 
 fn admin_token_slot() -> &'static AsyncMutex<String> {
     LOCAL_ADMIN_TOKEN.get_or_init(|| AsyncMutex::new(String::new()))
 }
 
-fn find_flow2api_dir() -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("services").join("flow2api"));
-        candidates.push(cwd.join("..").join("..").join("services").join("flow2api"));
-        candidates.push(cwd.join("..").join("..").join("..").join("services").join("flow2api"));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("services").join("flow2api"));
-            candidates.push(dir.join("..").join("..").join("services").join("flow2api"));
-            candidates.push(dir.join("..").join("..").join("..").join("services").join("flow2api"));
-            candidates.push(
-                dir.join("..")
-                    .join("..")
-                    .join("..")
-                    .join("..")
-                    .join("services")
-                    .join("flow2api"),
-            );
-        }
-    }
-    // Compile-time workspace fallback for `tauri dev`
-    let manifest_flow = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .join("..")
-        .join("services")
-        .join("flow2api");
-    candidates.push(manifest_flow);
-
-    for p in candidates {
-        if p.join("main.py").is_file() {
-            return Some(p.canonicalize().unwrap_or(p));
-        }
-    }
-    None
-}
-
 pub fn start_local_flow2api() {
-    let Ok(mut guard) = child_slot().lock() else {
-        return;
-    };
-    if let Some(ref mut ch) = *guard {
-        if let Ok(None) = ch.try_wait() {
-            return; // already running
-        }
-    }
-
-    let Some(flow_dir) = find_flow2api_dir() else {
-        eprintln!("[local_flow] Không tìm thấy thư mục services/flow2api");
-        return;
-    };
-
-    let venv_python = if cfg!(windows) {
-        flow_dir.join(".venv").join("Scripts").join("python.exe")
-    } else {
-        flow_dir.join(".venv").join("bin").join("python")
-    };
-    let python_exe = if venv_python.is_file() {
-        venv_python
-    } else {
-        PathBuf::from("python")
-    };
-
-    let mut cmd = Command::new(&python_exe);
-    cmd.arg("main.py")
-        .current_dir(&flow_dir)
-        .env("HOST", "127.0.0.1")
-        .env("PORT", "8000")
-        .env("PYTHONUNBUFFERED", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-
-    match cmd.spawn() {
-        Ok(child) => {
-            *guard = Some(child);
-        }
-        Err(e) => {
-            eprintln!("[local_flow] Không khởi động được flow2api local: {e}");
-        }
-    }
+    let _ = crate::local_services::manager().start_service("flow2api");
 }
 
+#[allow(dead_code)]
 pub fn stop_local_flow2api() {
-    if let Ok(mut guard) = child_slot().lock() {
-        if let Some(mut child) = guard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
+    let _ = crate::local_services::manager().stop_service("flow2api");
 }
 
 async fn login_local_admin(client: &reqwest::Client) -> Result<String, String> {

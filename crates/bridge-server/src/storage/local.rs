@@ -71,10 +71,20 @@ impl LocalStorage {
     }
 
     fn make_token(&self, key: &str, op: &str, ttl_secs: i64) -> String {
+        let now = Utc::now().timestamp();
+        // Bucket `get` expiration to stable 1-hour boundaries so polling `/commands`
+        // returns an identical URL instead of resetting `<video src=...>` every poll!
+        let exp = if op == "get" {
+            let bucket = 3600i64;
+            let raw = now + ttl_secs.max(bucket);
+            ((raw + bucket - 1) / bucket) * bucket
+        } else {
+            now + ttl_secs
+        };
         let payload = LocalSignedToken {
             key: key.to_string(),
             op: op.to_string(),
-            exp: Utc::now().timestamp() + ttl_secs,
+            exp,
         };
         let encoded = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap_or_default());
         let sig = self.sign(&encoded);

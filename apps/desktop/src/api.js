@@ -91,7 +91,19 @@ export const api = {
   addPrompt: (payload) => invoke('add_prompt', { payload }),
   deletePrompt: (promptId) => invoke('delete_prompt', { promptId }),
 
+  // Local services (Bridge Server + Muse2API + Flow2API) & realtime logs
+  getLocalServicesStatus: () => invoke('get_local_services_status'),
+  getServiceLogs: (service) => invoke('get_service_logs', { service }),
+  clearServiceLogs: (service) => invoke('clear_service_logs', { service }),
+  startLocalService: (service) => invoke('start_local_service', { service }),
+  stopLocalService: (service) => invoke('stop_local_service', { service }),
+  restartLocalService: (service) => invoke('restart_local_service', { service }),
+  startAllLocalServices: () => invoke('start_all_local_services'),
+  stopAllLocalServices: () => invoke('stop_all_local_services'),
+
   onBatchProgress: (cb) => listen('batch:progress', (e) => cb(e.payload)),
+  onServiceLog: (cb) => listen('service:log', (e) => cb(e.payload)),
+  onServiceStatus: (cb) => listen('service:status', (e) => cb(e.payload)),
 
   pickMediaFiles: () =>
     openDialog({
@@ -117,4 +129,5 @@ export const api = {
 
   openLocalPath: (path) => openPath(path),
   toAssetUrl: (filePath) => convertFileSrc(filePath),
+  prepareLocalVideoThumb: (path) => invoke('prepare_local_video_thumb', { path }),
 };

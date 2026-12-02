@@ -2,12 +2,14 @@ mod accounts;
 mod bridge_client;
 mod config;
 mod local_flow;
+mod local_services;
 mod onboarding;
 mod prompts;
 
 use accounts::{CreateAccountPayload, MuseAccount};
 use bridge_client::{BatchInputItem, BatchSubmitSummary};
 use config::DesktopSettings;
+use local_services::{ServiceLogEntry, ServiceStatusInfo};
 use muse_shared::{
     ApproveVideoRequest, BatchApproveVideoItem, BridgeControlState, CommandRecord, HealthResponse,
     MediaProvider, RegenerateImagesRequest, RuntimeBridgeSettings, UpdateRuntimeBridgeSettings,
@@ -305,28 +307,158 @@ fn delete_prompt(app: AppHandle, prompt_id: String) -> Result<Vec<SavedPrompt>, 
     prompts::delete_prompt(&app, &prompt_id)
 }
 
+#[tauri::command]
+fn get_local_services_status() -> Vec<ServiceStatusInfo> {
+    local_services::manager().get_all_statuses()
+}
+
+#[tauri::command]
+fn get_service_logs(service: String) -> Result<Vec<ServiceLogEntry>, String> {
+    local_services::manager().get_logs(&service)
+}
+
+#[tauri::command]
+fn clear_service_logs(service: String) -> Result<(), String> {
+    local_services::manager().clear_logs(&service)
+}
+
+#[tauri::command]
+fn start_local_service(service: String) -> Result<ServiceStatusInfo, String> {
+    local_services::manager().start_service(&service)
+}
+
+#[tauri::command]
+fn stop_local_service(service: String) -> Result<ServiceStatusInfo, String> {
+    local_services::manager().stop_service(&service)
+}
+
+#[tauri::command]
+fn restart_local_service(service: String) -> Result<ServiceStatusInfo, String> {
+    local_services::manager().restart_service(&service)
+}
+
+#[tauri::command]
+fn start_all_local_services() -> Vec<ServiceStatusInfo> {
+    local_services::manager().start_all()
+}
+
+#[tauri::command]
+fn stop_all_local_services() -> Vec<ServiceStatusInfo> {
+    let mgr = local_services::manager();
+    mgr.stop_all();
+    mgr.get_all_statuses()
+}
+
+#[tauri::command]
+async fn prepare_local_video_thumb(app: AppHandle, path: String) -> Result<String, String> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    use std::path::PathBuf;
+
+    let src = PathBuf::from(&path);
+    if !src.is_file() {
+        return Err("Video file not found".to_string());
+    }
+
+    let mtime_secs = std::fs::metadata(&src)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    mtime_secs.hash(&mut hasher);
+    let key = format!("{:016x}", hasher.finish());
+
+    let cache_dir = config::app_data_dir(&app)?.join("thumb_cache");
+    std::fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+    let out_jpg = cache_dir.join(format!("{key}.jpg"));
+    if out_jpg.is_file() {
+        return Ok(out_jpg.to_string_lossy().to_string());
+    }
+
+    let tmp_jpg = cache_dir.join(format!("{key}.{}.tmp.jpg", uuid::Uuid::new_v4().simple()));
+    let mut cmd = tokio::process::Command::new("ffmpeg");
+    cmd.args(["-y", "-ss", "0.2", "-i"])
+        .arg(&src)
+        .args(["-frames:v", "1", "-q:v", "3", "-vf", "scale=480:-2"])
+        .arg(&tmp_jpg)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let ok = cmd.status().await.map(|s| s.success()).unwrap_or(false);
+    if ok && tmp_jpg.is_file() {
+        let _ = tokio::fs::rename(&tmp_jpg, &out_jpg).await;
+        if out_jpg.is_file() {
+            return Ok(out_jpg.to_string_lossy().to_string());
+        }
+    }
+    let _ = tokio::fs::remove_file(&tmp_jpg).await;
+
+    // Fallback: try at t=0 for ultra-short videos (<0.2s)
+    let mut cmd2 = tokio::process::Command::new("ffmpeg");
+    cmd2.args(["-y", "-i"])
+        .arg(&src)
+        .args(["-frames:v", "1", "-q:v", "3", "-vf", "scale=480:-2"])
+        .arg(&out_jpg)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd2.creation_flags(CREATE_NO_WINDOW);
+    }
+    let ok2 = cmd2.status().await.map(|s| s.success()).unwrap_or(false);
+    if ok2 && out_jpg.is_file() {
+        Ok(out_jpg.to_string_lossy().to_string())
+    } else {
+        Err("Không trích xuất được khung hình xem trước từ video".to_string())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            local_flow::start_local_flow2api();
-            local_flow::spawn_local_flow_worker(app.handle().clone());
+            let handle = app.handle().clone();
+            local_services::init_app_handle(handle.clone());
+
+            let settings = config::load_settings(&handle).unwrap_or_default();
+            if settings.local_mode && settings.auto_start_local {
+                local_services::manager().start_all();
+            } else {
+                // Still keep local Flow2API auto-started if user only uses remote Bridge
+                local_flow::start_local_flow2api();
+            }
+
+            local_flow::spawn_local_flow_worker(handle);
             Ok(())
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { .. } = event {
-                    local_flow::stop_local_flow2api();
                     let app = window.app_handle().clone();
                     let _ = tauri::async_runtime::block_on(async move {
                         let _ = tokio::time::timeout(
-                            std::time::Duration::from_millis(1500),
+                            std::time::Duration::from_millis(800),
                             bridge_client::send_bridge_control(&app, "pause"),
                         )
                         .await;
                     });
+                    // Tree-kill Bridge Server, Muse2API, Flow2API & any child Chromium processes
+                    local_services::manager().stop_all();
                 }
             }
         })
@@ -365,7 +497,16 @@ pub fn run() {
             bridge_stop_all,
             list_prompts,
             add_prompt,
-            delete_prompt
+            delete_prompt,
+            get_local_services_status,
+            get_service_logs,
+            clear_service_logs,
+            start_local_service,
+            stop_local_service,
+            restart_local_service,
+            start_all_local_services,
+            stop_all_local_services,
+            prepare_local_video_thumb
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
